@@ -1,0 +1,15 @@
+from django.db.models.signals import post_save, pre_save, post_delete
+from django.dispatch import receiver
+from django.conf import settings
+
+
+@receiver(post_save)
+def log_model_changes(sender, instance, created, **kwargs):
+    if not settings.DEBUG:
+        pass
+
+
+@receiver(post_delete)
+def log_model_deletion(sender, instance, **kwargs):
+    if not settings.DEBUG:
+        pass

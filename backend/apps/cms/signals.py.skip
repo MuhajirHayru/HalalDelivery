@@ -1,0 +1,11 @@
+from django.db.models.signals import post_save
+from django.dispatch import receiver
+from django.conf import settings
+from .models import Page
+
+
+@receiver(post_save, sender=Page)
+def update_page_seo(sender, instance, created, **kwargs):
+    if not instance.seo_title:
+        instance.seo_title = instance.title
+        instance.save(update_fields=['seo_title'])

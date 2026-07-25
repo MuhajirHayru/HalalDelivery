@@ -1,0 +1,22 @@
+from django.db.models.signals import post_save, pre_save
+from django.dispatch import receiver
+from django.contrib.auth import get_user_model
+from .models import OTP
+
+User = get_user_model()
+
+
+@receiver(post_save, sender=OTP)
+def send_otp_notification(sender, instance, created, **kwargs):
+    if created and settings.DEBUG:
+        print(f'[DEV] OTP for {instance.email or instance.phone}: {instance.code}')
+
+
+@receiver(pre_save, sender=User)
+def track_user_changes(sender, instance, **kwargs):
+    if instance.pk:
+        try:
+            old = sender.objects.get(pk=instance.pk)
+            instance._previous_role = old.role
+        except sender.DoesNotExist:
+            pass

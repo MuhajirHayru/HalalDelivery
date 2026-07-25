@@ -1,0 +1,22 @@
+from django.db.models.signals import post_save
+from django.dispatch import receiver
+from django.conf import settings
+from django.utils import timezone
+from .models import LoyaltyPoint, LoyaltyProgram
+
+
+@receiver(post_save, sender='orders.Order')
+def award_loyalty_points(sender, instance, created, **kwargs):
+    if created and instance.status == 'DELIVERED':
+        program = LoyaltyProgram.objects.filter(is_active=True).first()
+        if not program:
+            return
+        points = program.points_per_order + (instance.total / program.points_per_currency)
+        LoyaltyPoint.objects.create(
+            user=instance.customer,
+            program=program,
+            points=points,
+            transaction_type='EARNED',
+            description=f'Points earned for order #{instance.order_number}',
+            expires_at=timezone.now() + timezone.timedelta(days=365),
+        )

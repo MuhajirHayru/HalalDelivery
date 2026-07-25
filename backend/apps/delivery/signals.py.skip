@@ -1,0 +1,16 @@
+from django.db.models.signals import post_save
+from django.dispatch import receiver
+from django.conf import settings
+from .models import Delivery, DeliveryTracking, DeliveryStatus
+
+
+@receiver(post_save, sender=Delivery)
+def create_tracking_points(sender, instance, created, **kwargs):
+    if created and instance.status == DeliveryStatus.ASSIGNED and not settings.DEBUG:
+        pass
+
+
+@receiver(post_save, sender=DeliveryTracking)
+def update_delivery_eta(sender, instance, created, **kwargs):
+    if created:
+        pass

@@ -1,0 +1,24 @@
+from django.db.models.signals import post_save, post_delete
+from django.dispatch import receiver
+from django.db.models import Avg, Count
+from .models import Review
+
+
+@receiver(post_save, sender=Review)
+def update_restaurant_rating(sender, instance, created, **kwargs):
+    if instance.is_deleted:
+        return
+    qs = Review.objects.filter(restaurant=instance.restaurant, is_deleted=False)
+    avg = qs.aggregate(Avg('rating'))['rating__avg'] or 0
+    instance.restaurant.rating = avg
+    instance.restaurant.review_count = qs.count()
+    instance.restaurant.save(update_fields=['rating', 'review_count'])
+
+
+@receiver(post_delete, sender=Review)
+def recalculate_restaurant_rating(sender, instance, **kwargs):
+    qs = Review.objects.filter(restaurant=instance.restaurant, is_deleted=False)
+    avg = qs.aggregate(Avg('rating'))['rating__avg'] or 0
+    instance.restaurant.rating = avg
+    instance.restaurant.review_count = qs.count()
+    instance.restaurant.save(update_fields=['rating', 'review_count'])

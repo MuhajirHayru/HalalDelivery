@@ -1,0 +1,19 @@
+from django.db.models.signals import post_save
+from django.dispatch import receiver
+from django.conf import settings
+from .models import Notification, PushNotification
+
+
+@receiver(post_save, sender=Notification)
+def create_push_notification(sender, instance, created, **kwargs):
+    if created and instance.channel == 'PUSH' and not settings.DEBUG:
+        PushNotification.objects.get_or_create(
+            notification=instance,
+            user=instance.user,
+            defaults={
+                'device_token': instance.user.firebase_token or '',
+                'title': instance.title,
+                'body': instance.body,
+                'data': instance.data,
+            },
+        )

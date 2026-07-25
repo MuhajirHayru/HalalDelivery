@@ -1,0 +1,18 @@
+from django.db.models.signals import post_save, pre_save
+from django.dispatch import receiver
+from django.conf import settings
+from django.utils import timezone
+from .models import Order, OrderItem
+
+
+@receiver(post_save, sender=Order)
+def create_order_number(sender, instance, created, **kwargs):
+    if created and not instance.order_number:
+        instance.order_number = f'HD{timezone.now().strftime("%Y%m%d%H%M%S")}{instance.id}'
+        instance.save(update_fields=['order_number'])
+
+
+@receiver(post_save, sender=OrderStatusHistory)
+def send_notification_on_status_change(sender, instance, created, **kwargs):
+    if created and not settings.DEBUG:
+        pass

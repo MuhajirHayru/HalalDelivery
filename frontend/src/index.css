@@ -1,0 +1,77 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: 0 0% 100%;
+  --foreground: 224 76% 15%;
+  --card: 0 0% 100%;
+  --card-foreground: 224 76% 15%;
+  --popover: 0 0% 100%;
+  --popover-foreground: 224 76% 15%;
+  --primary: 142 71% 45%;
+  --primary-foreground: 0 0% 100%;
+  --secondary: 38 92% 50%;
+  --secondary-foreground: 0 0% 100%;
+  --muted: 220 20% 90%;
+  --muted-foreground: 220 10% 40%;
+  --accent: 220 20% 95%;
+  --accent-foreground: 224 76% 15%;
+  --destructive: 0 84% 60%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 220 20% 90%;
+  --input: 220 20% 90%;
+  --ring: 142 71% 45%;
+  --radius: 0.75rem;
+}
+
+.dark {
+  --background: 224 76% 8%;
+  --foreground: 0 0% 100%;
+  --card: 224 76% 10%;
+  --card-foreground: 0 0% 100%;
+  --popover: 224 76% 10%;
+  --popover-foreground: 0 0% 100%;
+  --muted: 220 20% 15%;
+  --muted-foreground: 220 10% 60%;
+  --accent: 220 20% 15%;
+  --accent-foreground: 0 0% 100%;
+  --border: 220 20% 15%;
+  --input: 220 20% 15%;
+}
+
+* {
+  border-color: hsl(var(--border));
+}
+
+body {
+  background-color: hsl(var(--background));
+  color: hsl(var(--foreground));
+  font-family: 'Inter', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.font-display {
+  font-family: 'Playfair Display', serif;
+}
+
+.glass {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+.dark .glass {
+  background: rgba(24, 24, 27, 0.75);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+#root {
+  min-height: 100vh;
+}
+
+.leaflet-container {
+  z-index: 0;
+}

@@ -1,0 +1,17 @@
+from django.db.models.signals import post_save
+from django.dispatch import receiver
+from django.conf import settings
+from .models import PaymentTransaction, PaymentStatus
+
+
+@receiver(post_save, sender=PaymentTransaction)
+def update_order_payment_status(sender, instance, created, **kwargs):
+    if instance.status == PaymentStatus.COMPLETED and instance.order_id:
+        from orders.models import Order
+        try:
+            order = Order.objects.get(pk=instance.order_id)
+        except Order.DoesNotExist:
+            return
+        if order.payment_status != 'PAID':
+            order.payment_status = 'PAID'
+            order.save(update_fields=['payment_status'])

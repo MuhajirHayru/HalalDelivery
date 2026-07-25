@@ -1,0 +1,13 @@
+from django.apps import AppConfig
+
+
+class RestaurantsConfig(AppConfig):
+    default_auto_field = 'django.db.models.BigAutoField'
+    name = 'apps.restaurants'
+    verbose_name = 'Restaurants'
+
+    def ready(self):
+        try:
+            import apps.restaurants.signals
+        except ImportError:
+            pass

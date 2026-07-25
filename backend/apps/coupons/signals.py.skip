@@ -1,0 +1,11 @@
+from django.db.models.signals import post_save
+from django.dispatch import receiver
+from .models import CouponUsage
+
+
+@receiver(post_save, sender=CouponUsage)
+def increment_coupon_usage(sender, instance, created, **kwargs):
+    if created:
+        coupon = instance.coupon
+        coupon.used_count = coupon.usages.count()
+        coupon.save(update_fields=['used_count'])
