@@ -57,5 +57,5 @@ jobs:
       - run: docker compose -f docker-compose.yml build --no-cache
       - run: docker compose -f docker-compose.yml up -d
       - run: sleep 30
-      - run: curl -f http://localhost:8000/api/v1/api/v1/locations/cities/ || exit 1
+      - run: curl -f http://localhost:8000/api/v1/locations/cities/ || exit 1
       - run: docker compose -f docker-compose.yml down -v
