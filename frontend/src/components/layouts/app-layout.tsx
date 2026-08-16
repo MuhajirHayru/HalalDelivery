@@ -1,6 +1,7 @@
 import { Outlet } from 'react-router-dom'
 import { Navbar } from '@/components/features/navbar'
 import { Footer } from '@/components/features/footer'
+import { AIAssistant } from '@/components/features/ai-assistant'
 
 function AppLayout() {
   return (
@@ -10,6 +11,7 @@ function AppLayout() {
         <Outlet />
       </main>
       <Footer />
+      <AIAssistant />
     </div>
   )
 }

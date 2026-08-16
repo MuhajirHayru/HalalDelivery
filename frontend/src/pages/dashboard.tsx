@@ -6,29 +6,28 @@ import { Badge } from '@/components/ui/badge'
 import { api } from '@/lib/axios'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
-import { formatCurrency, formatDistance } from '@/lib/utils'
+import { formatCurrency, timeAgo } from '@/lib/utils'
 import {
   ClipboardList,
   Heart,
-  MapPin,
   Star,
-  TrendingUp,
   Wallet,
 } from 'lucide-react'
 
 interface DashboardStats {
-  totalOrders: number
-  totalSpent: number
-  favoriteRestaurants: number
-  reviewsWritten: number
+  active_orders: number
+  total_orders: number
+  total_spent: number
+  favorite_restaurants: number
+  reviews_written: number
 }
 
 interface RecentOrder {
   id: number
-  restaurant: { name: string; image: string }
+  restaurant_name: string
   status: string
   total: number
-  createdAt: string
+  created_at: string
 }
 
 function DashboardPage() {
@@ -45,23 +44,23 @@ function DashboardPage() {
   const { data: recentOrders, isLoading: ordersLoading } = useQuery({
     queryKey: ['recent-orders'],
     queryFn: async () => {
-      const response = await api.get('/orders/', { params: { limit: 5 } })
-      return response.data.results as RecentOrder[]
+      const response = await api.get('/orders/')
+      return (response.data.results as RecentOrder[]).slice(0, 5)
     },
   })
 
   return (
     <div className="max-w-6xl mx-auto px-4 py-8">
-      <h1 className="text-3xl font-bold mb-2">Dashboard</h1>
-      <p className="text-muted-foreground mb-8">Welcome back! Here is your activity overview.</p>
+      <h1 className="text-3xl font-bold mb-2">{t('dashboard.title')}</h1>
+      <p className="text-muted-foreground mb-8">{t('dashboard.subtitle')}</p>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
         <Card>
           <CardContent className="p-6">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm text-muted-foreground">Total Orders</p>
-                <p className="text-2xl font-bold">{statsLoading ? '...' : stats?.totalOrders || 0}</p>
+                <p className="text-sm text-muted-foreground">{t('dashboard.totalOrders')}</p>
+                <p className="text-2xl font-bold">{statsLoading ? '...' : stats?.total_orders || 0}</p>
               </div>
               <ClipboardList className="h-8 w-8 text-primary" />
             </div>
@@ -71,9 +70,9 @@ function DashboardPage() {
           <CardContent className="p-6">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm text-muted-foreground">Total Spent</p>
+                <p className="text-sm text-muted-foreground">{t('dashboard.totalSpent')}</p>
                 <p className="text-2xl font-bold">
-                  {statsLoading ? '...' : formatCurrency(stats?.totalSpent || 0)}
+                  {statsLoading ? '...' : formatCurrency(stats?.total_spent || 0)}
                 </p>
               </div>
               <Wallet className="h-8 w-8 text-secondary" />
@@ -84,8 +83,8 @@ function DashboardPage() {
           <CardContent className="p-6">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm text-muted-foreground">Favorites</p>
-                <p className="text-2xl font-bold">{statsLoading ? '...' : stats?.favoriteRestaurants || 0}</p>
+                <p className="text-sm text-muted-foreground">{t('dashboard.favorites')}</p>
+                <p className="text-2xl font-bold">{statsLoading ? '...' : stats?.favorite_restaurants || 0}</p>
               </div>
               <Heart className="h-8 w-8 text-red-500" />
             </div>
@@ -95,8 +94,8 @@ function DashboardPage() {
           <CardContent className="p-6">
             <div className="flex items-center justify-between">
               <div>
-                <p className="text-sm text-muted-foreground">Reviews</p>
-                <p className="text-2xl font-bold">{statsLoading ? '...' : stats?.reviewsWritten || 0}</p>
+                <p className="text-sm text-muted-foreground">{t('dashboard.reviews')}</p>
+                <p className="text-2xl font-bold">{statsLoading ? '...' : stats?.reviews_written || 0}</p>
               </div>
               <Star className="h-8 w-8 text-yellow-500" />
             </div>
@@ -106,9 +105,9 @@ function DashboardPage() {
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle>Recent Orders</CardTitle>
+          <CardTitle>{t('dashboard.recentOrders')}</CardTitle>
           <Button variant="ghost" asChild>
-            <Link to="/orders">View All</Link>
+            <Link to="/orders">{t('common.viewAll')}</Link>
           </Button>
         </CardHeader>
         <CardContent>
@@ -133,25 +132,25 @@ function DashboardPage() {
                   className="flex items-center gap-4 p-4 rounded-xl border border-border hover:bg-accent transition-colors"
                 >
                   <Avatar>
-                    <img src={order.restaurant.image} alt={order.restaurant.name} className="h-full w-full object-cover" />
+                    <img src="/placeholder-restaurant.jpg" alt={order.restaurant_name} className="h-full w-full object-cover" />
                   </Avatar>
                   <div className="flex-1 min-w-0">
-                    <p className="font-medium truncate">{order.restaurant.name}</p>
+                    <p className="font-medium truncate">{order.restaurant_name}</p>
                     <p className="text-sm text-muted-foreground">
-                      {formatDistance(new Date(order.createdAt).getTime() / 1000)}
+                      {timeAgo(order.created_at)}
                     </p>
                   </div>
                   <div className="text-right">
                     <p className="font-semibold">{formatCurrency(order.total)}</p>
-                    <Badge variant={order.status === 'delivered' ? 'default' : 'secondary'}>
-                      {order.status}
+                    <Badge variant={order.status === 'DELIVERED' ? 'default' : 'secondary'}>
+                      {order.status.replace('_', ' ')}
                     </Badge>
                   </div>
                 </Link>
               ))}
             </div>
           ) : (
-            <p className="text-muted-foreground text-center py-8">No recent orders</p>
+            <p className="text-muted-foreground text-center py-8">{t('dashboard.noRecentOrders')}</p>
           )}
         </CardContent>
       </Card>

@@ -1,12 +1,11 @@
-import { CheckCircle2, Circle, Package, ChefHat, Bike, Home } from 'lucide-react'
+import { CheckCircle2, Circle } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
 interface TimelineProps {
-  status: string
   steps: { label: string; completed: boolean; active: boolean }[]
 }
 
-function OrderTimeline({ status, steps }: TimelineProps) {
+function OrderTimeline({ steps }: TimelineProps) {
   return (
     <div className="relative">
       {steps.map((step, index) => (

@@ -1,9 +1,7 @@
 import { Link } from 'react-router-dom'
-import { Star, Clock, MapPin } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { Clock, MapPin } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Rating } from '@/components/features/rating'
-import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 
 interface RestaurantCardProps {
@@ -21,16 +19,13 @@ interface RestaurantCardProps {
 }
 
 function RestaurantCard({ restaurant }: RestaurantCardProps) {
-  if (!restaurant) return null
-  const { t } = useTranslation()
-
   return (
     <motion.div
       whileHover={{ y: -4 }}
       transition={{ duration: 0.2 }}
       className="group"
     >
-      <Link to={`/restaurant/${restaurant.id}`} className="block">
+      <Link to={`/restaurants/${restaurant.id}`} className="block">
         <div className="rounded-xl border border-border bg-card overflow-hidden transition-all hover:shadow-lg">
           <div className="relative aspect-[4/3] overflow-hidden">
             <img

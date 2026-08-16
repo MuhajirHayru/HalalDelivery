@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { MapView } from '@/components/features/map'
 import { Skeleton } from '@/components/ui/skeleton'
 import { api } from '@/lib/axios'
+import { usePlatformConfig } from '@/hooks/use-platform-config'
 import { Bike, Navigation } from 'lucide-react'
 
 interface TrackingMapProps {
@@ -9,6 +10,8 @@ interface TrackingMapProps {
 }
 
 function TrackingMap({ orderId }: TrackingMapProps) {
+  const { config } = usePlatformConfig()
+
   const { data: tracking, isLoading } = useQuery({
     queryKey: ['tracking', orderId],
     queryFn: async () => {
@@ -24,11 +27,7 @@ function TrackingMap({ orderId }: TrackingMapProps) {
 
   const riderPosition: [number, number] = tracking?.rider_latitude && tracking?.rider_longitude
     ? [tracking.rider_latitude, tracking.rider_longitude]
-    : [51.505, -0.09]
-
-  const destination: [number, number] = tracking?.restaurant_latitude && tracking?.restaurant_longitude
-    ? [tracking.restaurant_latitude, tracking.restaurant_longitude]
-    : [51.51, -0.1]
+    : [config.default_map_center.lat, config.default_map_center.lng]
 
   return (
     <div className="relative h-96 w-full rounded-xl overflow-hidden border border-border">

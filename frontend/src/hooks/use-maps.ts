@@ -1,5 +1,4 @@
 import { useCallback } from 'react'
-import L from 'leaflet'
 
 function useMaps() {
   const calculateDistance = useCallback(

@@ -1,11 +1,12 @@
 import { Minus, Plus, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useCartStore } from '@/store/cart-store'
-import { cn, formatCurrency } from '@/lib/utils'
+import { formatCurrency } from '@/lib/utils'
 
 interface CartItemProps {
   item: {
     id: number
+    foodItem: number
     name: string
     price: number
     image: string
@@ -38,7 +39,7 @@ function CartItem({ item }: CartItemProps) {
           size="icon"
           variant="outline"
           className="h-7 w-7"
-          onClick={() => updateQuantity(item.id, item.quantity - 1)}
+          onClick={() => updateQuantity(item.foodItem, item.quantity - 1)}
         >
           <Minus className="h-3 w-3" />
         </Button>
@@ -47,7 +48,7 @@ function CartItem({ item }: CartItemProps) {
           size="icon"
           variant="outline"
           className="h-7 w-7"
-          onClick={() => updateQuantity(item.id, item.quantity + 1)}
+          onClick={() => updateQuantity(item.foodItem, item.quantity + 1)}
         >
           <Plus className="h-3 w-3" />
         </Button>
@@ -55,7 +56,7 @@ function CartItem({ item }: CartItemProps) {
           size="icon"
           variant="ghost"
           className="h-7 w-7 text-destructive hover:text-destructive"
-          onClick={() => removeItem(item.id)}
+          onClick={() => removeItem(item.foodItem)}
         >
           <Trash2 className="h-3.5 w-3.5" />
         </Button>

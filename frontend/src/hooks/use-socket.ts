@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { io, Socket } from 'socket.io-client'
-import { api } from '@/lib/axios'
 
 function useSocket() {
   const socketRef = useRef<Socket | null>(null)
   const [connected, setConnected] = useState(false)
 
   useEffect(() => {
-    const token = localStorage.getItem('access_token')
+    const token = sessionStorage.getItem('access_token')
     if (!token) return
 
-    const socket = io(import.meta.env.VITE_WS_URL || 'http://localhost:8000', {
+    const socket = io(import.meta.env.VITE_WS_URL || '/ws', {
       auth: { token },
       transports: ['websocket'],
     })

@@ -14,3 +14,8 @@ build/
 *.swo
 Thumbs.db
 .DS_Store
+
+0
+backend/logs/
+.ai/
+.history-memo/

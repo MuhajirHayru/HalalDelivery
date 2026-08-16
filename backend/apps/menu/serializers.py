@@ -1,3 +1,4 @@
+import re
 from rest_framework import serializers
 from .models import MenuCategory, Food, FoodImage, FoodVideo, Size, Addon, AddonCategory, Ingredient, Nutrition, Meal, Combo, SpecialOffer
 
@@ -50,11 +51,20 @@ class MenuCategorySerializer(serializers.ModelSerializer):
         read_only_fields = ('id',)
 
 
+class CategoryNestedField(serializers.PrimaryKeyRelatedField):
+    def to_representation(self, value):
+        pk = value if isinstance(value, int) else value.pk
+        try:
+            obj = MenuCategory.objects.only('name').get(pk=pk)
+            return {'id': obj.pk, 'name': obj.name}
+        except MenuCategory.DoesNotExist:
+            return None
+
 class FoodSerializer(serializers.ModelSerializer):
     images = FoodImageSerializer(many=True, read_only=True)
     sizes = SizeSerializer(many=True, read_only=True)
-    addon_categories = AddonCategorySerializer(many=True, read_only=True)
     effective_price = serializers.ReadOnlyField()
+    category = CategoryNestedField(queryset=MenuCategory.objects.all())
 
     class Meta:
         model = Food
@@ -64,8 +74,18 @@ class FoodSerializer(serializers.ModelSerializer):
                   'serving_size', 'stock', 'max_order_quantity', 'base_price', 'discount_price',
                   'discount_start', 'discount_end', 'calories', 'protein', 'carbs', 'fat',
                   'fiber', 'sodium', 'preparation_steps', 'tags', 'metadata',
-                  'images', 'sizes', 'addon_categories', 'effective_price', 'created_at', 'updated_at')
-        read_only_fields = ('id', 'slug', 'effective_price', 'created_at', 'updated_at')
+                  'images', 'sizes', 'effective_price', 'created_at', 'updated_at')
+        read_only_fields = ('id', 'effective_price', 'created_at', 'updated_at')
+
+    def create(self, validated_data):
+        if not validated_data.get('slug') and validated_data.get('name'):
+            validated_data['slug'] = re.sub(r'[^a-z0-9]+', '-', validated_data['name'].lower())[:255]
+        return super().create(validated_data)
+
+    def update(self, instance, validated_data):
+        if not validated_data.get('slug') and validated_data.get('name'):
+            validated_data['slug'] = re.sub(r'[^a-z0-9]+', '-', validated_data['name'].lower())[:255]
+        return super().update(instance, validated_data)
 
 
 class MealSerializer(serializers.ModelSerializer):

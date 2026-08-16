@@ -65,29 +65,21 @@ THIRD_PARTY_APPS = [
 ]
 
 LOCAL_APPS = [
-    'apps.users',
-    'apps.authentication',
+    'apps.accounts',
+    'apps.locations',
     'apps.restaurants',
     'apps.menu',
     'apps.orders',
-    'apps.riders',
     'apps.delivery',
     'apps.payments',
-    'apps.wallets',
     'apps.reviews',
     'apps.coupons',
+    'apps.wallets',
     'apps.notifications',
-    'apps.locations',
-    'apps.analytics',
-    'apps.content',
-    'apps.referrals',
-    'apps.loyalty',
     'apps.chat',
+    'apps.analytics',
     'apps.cms',
-    'apps.settings',
-    'apps.sessions',
     'apps.support',
-    'apps.audit',
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -131,15 +123,23 @@ WSGI_APPLICATION = 'config.wsgi.application'
 ASGI_APPLICATION = 'config.asgi.application'
 
 # Database
-if HAS_GEODJANGO:
+DB_ENGINE = config('DATABASE_ENGINE', default='django.db.backends.sqlite3')
+if DB_ENGINE == 'django.db.backends.sqlite3':
+    DATABASES = {
+        'default': {
+            'ENGINE': DB_ENGINE,
+            'NAME': BASE_DIR / config('DATABASE_NAME', default='db.sqlite3'),
+        }
+    }
+elif HAS_GEODJANGO:
     DATABASES = {
         'default': {
             'ENGINE': 'django.contrib.gis.db.backends.postgis',
-            'NAME': config('DB_NAME', default='halaldelivery'),
-            'USER': config('DB_USER', default='postgres'),
-            'PASSWORD': config('DB_PASSWORD', default='postgres'),
-            'HOST': config('DB_HOST', default='localhost'),
-            'PORT': config('DB_PORT', default='5432'),
+            'NAME': config('DATABASE_NAME', default='halaldelivery'),
+            'USER': config('DATABASE_USER', default='postgres'),
+            'PASSWORD': config('DATABASE_PASSWORD', default='postgres'),
+            'HOST': config('DATABASE_HOST', default='localhost'),
+            'PORT': config('DATABASE_PORT', default='5432'),
             'CONN_MAX_AGE': 600,
             'OPTIONS': {
                 'connect_timeout': 10,
@@ -149,12 +149,12 @@ if HAS_GEODJANGO:
 else:
     DATABASES = {
         'default': {
-            'ENGINE': 'django.db.backends.postgresql',
-            'NAME': config('DB_NAME', default='halaldelivery'),
-            'USER': config('DB_USER', default='postgres'),
-            'PASSWORD': config('DB_PASSWORD', default='postgres'),
-            'HOST': config('DB_HOST', default='localhost'),
-            'PORT': config('DB_PORT', default='5432'),
+            'ENGINE': DB_ENGINE,
+            'NAME': config('DATABASE_NAME', default='halaldelivery'),
+            'USER': config('DATABASE_USER', default='postgres'),
+            'PASSWORD': config('DATABASE_PASSWORD', default='postgres'),
+            'HOST': config('DATABASE_HOST', default='localhost'),
+            'PORT': config('DATABASE_PORT', default='5432'),
             'CONN_MAX_AGE': 600,
             'OPTIONS': {
                 'connect_timeout': 10,
@@ -163,18 +163,29 @@ else:
     }
 
 # Cache
-CACHES = {
-    'default': {
-        'BACKEND': 'django_redis.cache.RedisCache',
-        'LOCATION': config('REDIS_URL', default='redis://127.0.0.1:6379/1'),
-        'OPTIONS': {
-            'CLIENT_CLASS': 'django_redis.client.DefaultClient',
-            'COMPRESSOR': 'django_redis.compressors.zlib.ZlibCompressor',
-        },
-        'KEY_PREFIX': 'halal',
-        'TIMEOUT': 300,
+try:
+    import redis as _redis_test
+    _conn = _redis_test.Redis.from_url(config('REDIS_URL', default='redis://127.0.0.1:6379/1'), socket_connect_timeout=1)
+    _conn.ping()
+    _conn.close()
+    CACHES = {
+        'default': {
+            'BACKEND': 'django_redis.cache.RedisCache',
+            'LOCATION': config('REDIS_URL', default='redis://127.0.0.1:6379/1'),
+            'OPTIONS': {
+                'CLIENT_CLASS': 'django_redis.client.DefaultClient',
+                'COMPRESSOR': 'django_redis.compressors.zlib.ZlibCompressor',
+            },
+            'KEY_PREFIX': 'halal',
+            'TIMEOUT': 300,
+        }
     }
-}
+except Exception:
+    CACHES = {
+        'default': {
+            'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        }
+    }
 
 # Celery
 CELERY_BROKER_URL = config('CELERY_BROKER_URL', default='redis://127.0.0.1:6379/0')
@@ -189,17 +200,25 @@ CELERY_TASK_TIME_LIMIT = 30 * 60
 CELERY_BEAT_SCHEDULER = 'django_celery_beat.schedulers:DatabaseScheduler'
 
 # Channels
-CHANNEL_LAYERS = {
-    'default': {
-        'BACKEND': 'channels_redis.core.RedisChannelLayer',
-        'CONFIG': {
-            'hosts': [config('REDIS_URL', default='redis://127.0.0.1:6379/2')],
+try:
+    import channels_redis
+    CHANNEL_LAYERS = {
+        'default': {
+            'BACKEND': 'channels_redis.core.RedisChannelLayer',
+            'CONFIG': {
+                'hosts': [config('REDIS_URL', default='redis://127.0.0.1:6379/2')],
+            },
         },
-    },
-}
+    }
+except ImportError:
+    CHANNEL_LAYERS = {
+        'default': {
+            'BACKEND': 'channels.layers.InMemoryChannelLayer',
+        },
+    }
 
 # Authentication
-AUTH_USER_MODEL = 'users.User'
+AUTH_USER_MODEL = 'accounts.User'
 
 AUTHENTICATION_BACKENDS = [
     'django.contrib.auth.backends.ModelBackend',
@@ -358,6 +377,15 @@ PAYPAL_CLIENT_ID = config('PAYPAL_CLIENT_ID', default='')
 PAYPAL_CLIENT_SECRET = config('PAYPAL_CLIENT_SECRET', default='')
 PAYPAL_MODE = config('PAYPAL_MODE', default='sandbox')
 
+# Chapa
+CHAPA_SECRET_KEY = config('CHAPA_SECRET_KEY', default='')
+CHAPA_PUBLIC_KEY = config('CHAPA_PUBLIC_KEY', default='')
+CHAPA_BASE_URL = config('CHAPA_BASE_URL', default='https://api.chapa.co/v1')
+CHAPA_WEBHOOK_SECRET = config('CHAPA_WEBHOOK_SECRET', default='')
+CHAPA_RETURN_URL = config('CHAPA_RETURN_URL', default='http://localhost:5173/payment-callback')
+CHAPA_CALLBACK_URL = config('CHAPA_CALLBACK_URL', default='http://localhost:8000/api/v1/payments/webhook/chapa/')
+CHAPA_PAYMENT_EMAIL = config('CHAPA_PAYMENT_EMAIL', default='payments@halal.com')
+
 # Maps
 GOOGLE_MAPS_API_KEY = config('GOOGLE_MAPS_API_KEY', default='')
 
@@ -380,8 +408,8 @@ CSP_STYLE_SRC = ("'self'", "'unsafe-inline'", 'fonts.googleapis.com', 'cdn.jsdel
 CSP_SCRIPT_SRC = ("'self'", "'unsafe-inline'", "'unsafe-eval'", 'maps.googleapis.com')
 CSP_FONT_SRC = ("'self'", 'fonts.gstatic.com', 'cdn.jsdelivr.net')
 CSP_IMG_SRC = ("'self'", 'data:', '*.cloudinary.com', '*.s3.amazonaws.com', 'maps.googleapis.com')
-CSP_CONNECT_SRC = ("'self'", 'wss:', 'ws:')
-CSP_FRAME_SRC = ("'self'", 'js.stripe.com', 'www.paypal.com')
+CSP_CONNECT_SRC = ("'self'", 'wss:', 'ws:', 'api.chapa.co')
+CSP_FRAME_SRC = ("'self'", 'js.stripe.com', 'www.paypal.com', 'checkout.chapa.co')
 CSP_WORKER_SRC = ("'self'", 'blob:')
 
 # Rate limiting
@@ -405,14 +433,42 @@ CONSTANCE_CONFIG = {
     'LOYALTY_POINT_VALUE': (0.01, 'Monetary value of one loyalty point'),
     'REFERRAL_BONUS_CUSTOMER': (5.00, 'Referral bonus for customer'),
     'REFERRAL_BONUS_REFERRED': (5.00, 'Referral bonus for referred user'),
+    'PLATFORM_CURRENCY': ('ETB', 'Platform default currency'),
+    'TAX_PERCENTAGE': (8, 'Default tax percentage'),
+    'CHAPA_ENABLED': ('True', 'Enable Chapa payments'),
+    'CASH_ON_DELIVERY_ENABLED': ('True', 'Enable cash on delivery'),
+    'WALLET_TOPUP_ENABLED': ('True', 'Enable wallet top-up via Chapa'),
+    'AUTO_APPROVE_RESTAURANTS': ('False', 'Auto-approve new restaurants'),
+    'AUTO_VERIFY_RIDERS': ('False', 'Auto-verify new riders'),
+    'FREE_DELIVERY_THRESHOLD': (50.00, 'Minimum order amount for free delivery'),
+    'EXPRESS_DELIVERY_FEE': (3.99, 'Express delivery surcharge'),
+    'PLATFORM_NAME': ('HalalDelivery', 'Platform display name'),
+    'PLATFORM_TAGLINE': ('Premium Halal Food Delivery', 'Platform tagline'),
+    'DEFAULT_MAP_LAT': (9.0054, 'Default map center latitude'),
+    'DEFAULT_MAP_LNG': (38.7636, 'Default map center longitude'),
+    'QUICK_TOPUP_AMOUNTS': ('50,100,200,500', 'Comma-separated quick top-up amounts'),
+    'SUPPORTED_LANGUAGES': ('en,ar,fr', 'Comma-separated supported language codes'),
+    'STANDARD_DELIVERY_MINUTES': (30, 'Standard delivery minimum minutes'),
+    'STANDARD_DELIVERY_MAX_MINUTES': (45, 'Standard delivery maximum minutes'),
+    'EXPRESS_DELIVERY_MINUTES': (15, 'Express delivery minimum minutes'),
+    'EXPRESS_DELIVERY_MAX_MINUTES': (20, 'Express delivery maximum minutes'),
+    'CUISINE_TYPES': ('Ethiopian,Middle Eastern,South Asian,Turkish,Indonesian,Moroccan,American,Chinese,Japanese,Korean,Thai,Mediterranean', 'Comma-separated cuisine type options'),
+    'ORDER_STATUS_LABELS': ('PENDING:Pending,CONFIRMED:Confirmed,PREPARING:Preparing,READY_FOR_PICKUP:Ready,ASSIGNED:Assigned,PICKED_UP:Picked Up,ON_THE_WAY:On the Way,DELIVERED:Delivered,CANCELLED:Cancelled', 'Comma-separated status:label pairs'),
 }
 
 CONSTANCE_CONFIG_FIELDSETS = {
-    'Delivery Settings': ('MAX_DELIVERY_RADIUS_KM', 'RIDER_SEARCH_RADIUS_KM', 'RIDER_ASSIGNMENT_TIMEOUT'),
-    'Pricing': ('DELIVERY_FEE_BASE', 'DELIVERY_FEE_PER_KM', 'SERVICE_FEE_PERCENTAGE', 'MINIMUM_ORDER_AMOUNT'),
+    'Delivery Settings': ('MAX_DELIVERY_RADIUS_KM', 'RIDER_SEARCH_RADIUS_KM', 'RIDER_ASSIGNMENT_TIMEOUT', 'STANDARD_DELIVERY_MINUTES', 'STANDARD_DELIVERY_MAX_MINUTES', 'EXPRESS_DELIVERY_MINUTES', 'EXPRESS_DELIVERY_MAX_MINUTES'),
+    'Pricing': ('DELIVERY_FEE_BASE', 'DELIVERY_FEE_PER_KM', 'SERVICE_FEE_PERCENTAGE', 'MINIMUM_ORDER_AMOUNT', 'FREE_DELIVERY_THRESHOLD', 'EXPRESS_DELIVERY_FEE'),
     'Rewards': ('MAX_COUPON_DISCOUNT', 'LOYALTY_POINTS_PER_ORDER', 'LOYALTY_POINT_VALUE'),
     'Referrals': ('REFERRAL_BONUS_CUSTOMER', 'REFERRAL_BONUS_REFERRED'),
+    'Payments': ('PLATFORM_CURRENCY', 'TAX_PERCENTAGE', 'CHAPA_ENABLED', 'CASH_ON_DELIVERY_ENABLED', 'WALLET_TOPUP_ENABLED', 'QUICK_TOPUP_AMOUNTS'),
+    'Auto Approvals': ('AUTO_APPROVE_RESTAURANTS', 'AUTO_VERIFY_RIDERS'),
+    'Platform Branding': ('PLATFORM_NAME', 'PLATFORM_TAGLINE', 'SUPPORTED_LANGUAGES', 'CUISINE_TYPES'),
+    'Map Defaults': ('DEFAULT_MAP_LAT', 'DEFAULT_MAP_LNG'),
+    'Order Statuses': ('ORDER_STATUS_LABELS',),
 }
+
+CONSTANCE_BACKEND = 'constance.backends.database.DatabaseBackend'
 
 # Logging
 LOGGING = {

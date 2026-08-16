@@ -6,16 +6,12 @@ import { z } from 'zod'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
-import { Label } from '@/components/ui/label'
-import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Rating } from '@/components/features/rating'
 import { api } from '@/lib/axios'
 import { useToast } from '@/components/ui/toast'
 import { Star, Send } from 'lucide-react'
-import { formatDistance } from '@/lib/utils'
-import { Link } from 'react-router-dom'
-import { cn } from '@/lib/utils'
+import { timeAgo, cn } from '@/lib/utils'
 
 const reviewSchema = z.object({
   rating: z.number().min(1).max(5),
@@ -28,45 +24,17 @@ interface Review {
   id: number
   rating: number
   comment: string
-  user: { fullName: string }
-  createdAt: string
+  user_email: string
+  restaurant_name: string
+  created_at: string
 }
 
 function ReviewsPage() {
-  const { toast } = useToast()
-  const queryClient = useQueryClient()
-  const [selectedRestaurant, setSelectedRestaurant] = useState<number | null>(null)
-
   const { data: reviews, isLoading } = useQuery({
     queryKey: ['reviews'],
     queryFn: async () => {
       const response = await api.get('/reviews/')
       return response.data.results as Review[]
-    },
-  })
-
-  const { data: restaurants } = useQuery({
-    queryKey: ['restaurants'],
-    queryFn: async () => {
-      const response = await api.get('/restaurants/')
-      return response.data.results
-    },
-  })
-
-  const createReviewMutation = useMutation({
-    mutationFn: async (data: ReviewForm) => {
-      const response = await api.post('/reviews/', {
-        ...data,
-        restaurantId: selectedRestaurant,
-      })
-      return response.data
-    },
-    onSuccess: () => {
-      toast.success('Review submitted successfully')
-      queryClient.invalidateQueries({ queryKey: ['reviews'] })
-    },
-    onError: () => {
-      toast.error('Failed to submit review')
     },
   })
 
@@ -111,7 +79,7 @@ function ReviewsPage() {
                       <div className="space-y-2">
                         <Rating value={review.rating} count={0} />
                         <p className="text-sm text-muted-foreground">
-                          {review.user.fullName} - {formatDistance(new Date(review.createdAt).getTime() / 1000)}
+                          {review.restaurant_name} - {timeAgo(review.created_at)}
                         </p>
                         <p>{review.comment}</p>
                       </div>
@@ -136,6 +104,15 @@ function ReviewForm() {
   const { toast } = useToast()
   const queryClient = useQueryClient()
   const [rating, setRating] = useState(0)
+  const [selectedRestaurant, setSelectedRestaurant] = useState<number | null>(null)
+
+  const { data: restaurants } = useQuery({
+    queryKey: ['restaurants'],
+    queryFn: async () => {
+      const response = await api.get('/restaurants/')
+      return response.data.results as { id: number; name: string }[]
+    },
+  })
 
   const {
     register,
@@ -150,6 +127,8 @@ function ReviewForm() {
     mutationFn: async (data: ReviewForm) => {
       const response = await api.post('/reviews/', {
         ...data,
+        rating,
+        restaurant: selectedRestaurant,
       })
       return response.data
     },
@@ -171,8 +150,11 @@ function ReviewForm() {
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
       <div className="space-y-2">
         <label className="text-sm font-medium">Restaurant</label>
-        <select className="w-full h-9 rounded-md border border-input bg-transparent px-3 py-1 text-sm">
+        <select className="w-full h-9 rounded-md border border-input bg-transparent px-3 py-1 text-sm" value={selectedRestaurant || ''} onChange={(e) => setSelectedRestaurant(Number(e.target.value) || null)}>
           <option value="">Select a restaurant</option>
+          {restaurants?.map((r) => (
+            <option key={r.id} value={r.id}>{r.name}</option>
+          ))}
         </select>
       </div>
       <div className="space-y-2">

@@ -1,54 +1,67 @@
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { useQuery } from '@tanstack/react-query'
 import { motion } from 'framer-motion'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
 import { RestaurantCard } from '@/components/features/restaurant-card'
 import { Search, Clock, Users, ShieldCheck } from 'lucide-react'
-
-const features = [
-  {
-    icon: Search,
-    title: 'Discover',
-    description: 'Browse hundreds of halal restaurants near you',
-  },
-  {
-    icon: Clock,
-    title: 'Fast Delivery',
-    description: 'Get your food delivered in under 45 minutes',
-  },
-  {
-    icon: ShieldCheck,
-    title: '100% Halal',
-    description: 'Every restaurant is verified for halal compliance',
-  },
-  {
-    icon: Users,
-    title: 'Support Local',
-    description: 'Order from authentic local businesses',
-  },
-]
-
-const steps = [
-  { step: '01', title: 'Choose', description: 'Browse restaurants and select your favorites' },
-  { step: '02', title: 'Order', description: 'Customize your meal and place your order' },
-  { step: '03', title: 'Track', description: 'Watch your delivery in real-time on the map' },
-  { step: '04', title: 'Enjoy', description: 'Receive and enjoy your halal meal' },
-]
+import { usePlatformConfig } from '@/hooks/use-platform-config'
+import { api } from '@/lib/axios'
 
 function LandingPage() {
   const { t, i18n } = useTranslation()
+  const { config } = usePlatformConfig()
+
   const changeLanguage = (lng: string) => {
     i18n.changeLanguage(lng)
   }
+
+  const mapRestaurant = (data: any) => ({
+    id: data.id,
+    name: data.name,
+    image: data.logo || data.cover_image || '',
+    cuisine: data.cuisine_types || '',
+    rating: parseFloat(data.rating) || 0,
+    reviewCount: data.review_count || 0,
+    deliveryTime: data.estimated_prep_time || 30,
+    distance: data.delivery_radius_km || 5,
+    isHalal: data.halal_certified || false,
+  })
+
+  const { data: popularRestaurants } = useQuery({
+    queryKey: ['restaurants'],
+    queryFn: async () => {
+      const response = await api.get('/restaurants/')
+      const raw: any[] = response.data.results || []
+      return raw.map(mapRestaurant)
+    },
+  })
+
+  const features = [
+    { icon: Search, title: t('home.features.discover.title'), description: t('home.features.discover.description') },
+    { icon: Clock, title: t('home.features.fastDelivery.title'), description: t('home.features.fastDelivery.description') },
+    { icon: ShieldCheck, title: t('home.features.halal.title'), description: t('home.features.halal.description') },
+    { icon: Users, title: t('home.features.local.title'), description: t('home.features.local.description') },
+  ]
+
+  const steps = [
+    { step: '01', title: t('home.steps.choose.title'), description: t('home.steps.choose.description') },
+    { step: '02', title: t('home.steps.order.title'), description: t('home.steps.order.description') },
+    { step: '03', title: t('home.steps.track.title'), description: t('home.steps.track.description') },
+    { step: '04', title: t('home.steps.enjoy.title'), description: t('home.steps.enjoy.description') },
+  ]
+
+  const languageOptions = config.supported_languages.map((lng) => {
+    const labels: Record<string, string> = { en: 'EN', ar: 'AR', fr: 'FR', am: 'AM', tr: 'TR', so: 'SO' }
+    return { value: lng, label: labels[lng] || lng.toUpperCase() }
+  })
 
   return (
     <div className="min-h-screen">
       <nav className="fixed top-0 left-0 right-0 z-50 border-b border-border/40 bg-background/80 backdrop-blur-md">
         <div className="container flex items-center justify-between h-14">
           <Link to="/" className="text-xl font-bold text-primary">
-            {t('common.appName')}
-            <span className="ml-2 text-[10px] font-bold uppercase tracking-wider bg-secondary text-secondary-foreground px-1.5 py-0.5 rounded">MVP</span>
+            {config.platform_name}
           </Link>
           <div className="flex items-center gap-4">
             <select
@@ -56,9 +69,9 @@ function LandingPage() {
               onChange={(e) => changeLanguage(e.target.value)}
               className="bg-transparent text-sm border border-border rounded-md px-2 py-1"
             >
-              <option value="en">EN</option>
-              <option value="ar">AR</option>
-              <option value="fr">FR</option>
+              {languageOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
             </select>
             <Button variant="ghost" asChild>
               <Link to="/login">{t('common.login')}</Link>
@@ -90,7 +103,7 @@ function LandingPage() {
                 <Link to="/browse">{t('home.browse_restaurants')}</Link>
               </Button>
               <Button size="lg" variant="outline" asChild>
-                <Link to="/browse">How It Works</Link>
+                <Link to="/browse">{t('home.how_it_works')}</Link>
               </Button>
             </div>
           </motion.div>
@@ -142,24 +155,18 @@ function LandingPage() {
 
       <section className="py-20">
         <div className="container">
-          <h2 className="text-3xl font-bold text-center mb-12">Popular Restaurants</h2>
-          <RestaurantCard restaurant={{
-            id: 1,
-            name: 'Sample Restaurant',
-            image: '',
-            cuisine: 'Halal',
-            rating: 4.5,
-            reviewCount: 120,
-            deliveryTime: 30,
-            distance: 2.5,
-            isHalal: true,
-          }} />
+          <h2 className="text-3xl font-bold text-center mb-12">{t('home.popularRestaurants')}</h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+            {popularRestaurants?.slice(0, 3).map((restaurant: any) => (
+              <RestaurantCard key={restaurant.id} restaurant={restaurant} />
+            ))}
+          </div>
         </div>
       </section>
 
       <footer className="border-t border-border py-12">
         <div className="container text-center text-sm text-muted-foreground">
-          <p>HalalDelivery. All rights reserved.</p>
+          <p>{config.platform_name}. {t('footer.copyright')}</p>
         </div>
       </footer>
     </div>

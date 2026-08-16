@@ -1,13 +1,8 @@
 from rest_framework import permissions
 
 
-class IsTicketOwner(permissions.BasePermission):
-    def has_object_permission(self, request, view, obj):
-        if request.user.role in ('SUPER_ADMIN', 'ADMIN'):
-            return True
-        return obj.user == request.user
+class IsSupportAgentOrAdmin(permissions.BasePermission):
+    """Support agents and platform admins can manage all tickets/FAQs."""
 
-
-class CanManageSupport(permissions.BasePermission):
     def has_permission(self, request, view):
-        return request.user.role in ('SUPER_ADMIN', 'ADMIN', 'RESTAURANT_OWNER', 'RESTAURANT_STAFF')
+        return getattr(request.user, 'role', None) in ('SUPPORT_AGENT', 'ADMIN', 'SUPER_ADMIN')

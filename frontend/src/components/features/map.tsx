@@ -1,12 +1,9 @@
 import { useEffect, useState } from 'react'
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet'
-import { Button } from '@/components/ui/button'
-import { Navigation, Locate } from 'lucide-react'
 import 'leaflet/dist/leaflet.css'
-import L from 'leaflet'
 
 function MapView({ center, zoom = 13 }: { center: [number, number]; zoom?: number }) {
-  const [mapCenter, setMapCenter] = useState<[number, number]>(center)
+  const mapCenter = center
 
   const LocationMarker = () => {
     const [position, setPosition] = useState<[number, number] | null>(null)

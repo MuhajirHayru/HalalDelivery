@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Bell, Check, Trash2 } from 'lucide-react'
+import { Bell, Check } from 'lucide-react'
 import { cn, formatDistance } from '@/lib/utils'
 import { api } from '@/lib/axios'
 import { Link } from 'react-router-dom'
@@ -18,7 +18,7 @@ function NotificationPanel() {
     },
   })
 
-  const unreadCount = notifications?.filter((n: { read: boolean }) => !n.read).length || 0
+  const unreadCount = notifications?.filter((n: { is_read: boolean }) => !n.is_read).length || 0
 
   return (
     <div className="relative">
@@ -52,26 +52,26 @@ function NotificationPanel() {
                 {notifications?.length === 0 ? (
                   <div className="p-3 text-sm text-muted-foreground text-center">No notifications</div>
                 ) : (
-                  notifications?.map((notification: { id: number; title: string; message: string; read: boolean; created_at: string; link?: string }) => (
+                  notifications?.map((notification: { id: number; title: string; body: string; is_read: boolean; created_at: string; link?: string }) => (
                     <Link
                       key={notification.id}
                       to={notification.link || '#'}
                       className={cn(
                         'block p-3 hover:bg-accent transition-colors',
-                        !notification.read && 'bg-primary/5'
+                        !notification.is_read && 'bg-primary/5'
                       )}
                     >
                       <div className="flex items-start justify-between gap-2">
                         <div className="space-y-1">
                           <p className="text-sm font-medium">{notification.title}</p>
                           <p className="text-xs text-muted-foreground line-clamp-2">
-                            {notification.message}
+                            {notification.body}
                           </p>
                           <p className="text-xs text-muted-foreground">
                             {formatDistance(new Date(notification.created_at).getTime() / 1000)}
                           </p>
                         </div>
-                        {!notification.read && (
+                        {!notification.is_read && (
                           <span className="h-2 w-2 rounded-full bg-primary mt-1.5 shrink-0" />
                         )}
                       </div>

@@ -1,29 +1,66 @@
 import { create } from 'zustand'
 
-interface AuthState {
-  user: { id: number; email: string; fullName: string; role: string } | null
-  token: string | null
-  setAuth: (user: AuthState['user'], token: string) => void
-  clearAuth: () => void
+interface User {
+  id: string | number
+  email: string
+  full_name?: string
+  name?: string
+  phone?: string
+  role: string
+  status?: string
+  is_verified?: boolean
+  avatar?: string
 }
 
-// Tokens stored in sessionStorage (shorter-lived than localStorage, cleared on tab close).
-// For maximum security, migrate to httpOnly cookies served by the backend.
+interface AuthState {
+  user: User | null
+  token: string | null
+  refreshToken: string | null
+  setAuth: (user: User, token: string, refreshToken?: string) => void
+  clearAuth: () => void
+  updateUser: (updates: Partial<User>) => void
+  isAdmin: () => boolean
+  isSuperAdmin: () => boolean
+  isRestaurantOwner: () => boolean
+  isRider: () => boolean
+  isCustomer: () => boolean
+}
+
 const TOKEN_KEY = 'access_token'
 const REFRESH_KEY = 'refresh_token'
 
-const useAuthStore = create<AuthState>((set) => ({
+const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   token: sessionStorage.getItem(TOKEN_KEY),
-  setAuth: (user, token) => {
+  refreshToken: sessionStorage.getItem(REFRESH_KEY),
+
+  setAuth: (user, token, refreshToken) => {
     sessionStorage.setItem(TOKEN_KEY, token)
-    set({ user, token })
+    if (refreshToken) sessionStorage.setItem(REFRESH_KEY, refreshToken)
+    set({ user, token, refreshToken: refreshToken || get().refreshToken })
   },
+
   clearAuth: () => {
     sessionStorage.removeItem(TOKEN_KEY)
     sessionStorage.removeItem(REFRESH_KEY)
-    set({ user: null, token: null })
+    set({ user: null, token: null, refreshToken: null })
   },
+
+  updateUser: (updates) => {
+    const current = get().user
+    if (current) set({ user: { ...current, ...updates } })
+  },
+
+  isAdmin: () => {
+    const role = get().user?.role
+    return role === 'SUPER_ADMIN' || role === 'ADMIN'
+  },
+
+  isSuperAdmin: () => get().user?.role === 'SUPER_ADMIN',
+  isRestaurantOwner: () => get().user?.role === 'RESTAURANT_OWNER',
+  isRider: () => get().user?.role === 'DELIVERY_RIDER',
+  isCustomer: () => get().user?.role === 'CUSTOMER',
 }))
 
 export { useAuthStore }
+export type { User }

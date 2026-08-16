@@ -1,29 +1,29 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { OrderTimeline } from '@/components/features/order-timeline'
 import { api } from '@/lib/axios'
 import { useTranslation } from 'react-i18next'
-import { formatDistance, formatCurrency } from '@/lib/utils'
+import { timeAgo, formatCurrency } from '@/lib/utils'
 import { ClipboardList, ChevronRight } from 'lucide-react'
 
 interface OrderItem {
   id: number
-  restaurant: { id: number; name: string; image: string }
+  restaurant_name: string
   status: string
   total: number
-  createdAt: string
-  estimatedDelivery: string
+  created_at: string
+  estimated_delivery_time: string
 }
 
 const statusSteps: { label: string; key: string }[] = [
-  { label: 'Confirmed', key: 'confirmed' },
-  { label: 'Preparing', key: 'preparing' },
-  { label: 'Ready', key: 'ready' },
-  { label: 'Picked Up', key: 'picked_up' },
-  { label: 'Delivered', key: 'delivered' },
+  { label: 'Confirmed', key: 'CONFIRMED' },
+  { label: 'Preparing', key: 'PREPARING' },
+  { label: 'Ready', key: 'READY_FOR_PICKUP' },
+  { label: 'Picked Up', key: 'PICKED_UP' },
+  { label: 'Delivered', key: 'DELIVERED' },
 ]
 
 function OrdersPage() {
@@ -72,28 +72,28 @@ function OrdersPage() {
                     <div className="flex items-start gap-4 p-6">
                       <div className="h-16 w-16 rounded-lg overflow-hidden bg-muted">
                         <img
-                          src={order.restaurant.image || '/placeholder-restaurant.jpg'}
-                          alt={order.restaurant.name}
+                          src={'/placeholder-restaurant.jpg'}
+                          alt={order.restaurant_name}
                           className="h-full w-full object-cover"
                         />
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center justify-between">
                           <div>
-                            <h3 className="font-semibold">{order.restaurant.name}</h3>
+                            <h3 className="font-semibold">{order.restaurant_name}</h3>
                             <p className="text-sm text-muted-foreground">
-                              {formatDistance(new Date(order.createdAt).getTime() / 1000)}
+                              {timeAgo(order.created_at)}
                             </p>
                           </div>
                           <div className="text-right">
                             <p className="font-semibold">{formatCurrency(order.total)}</p>
-                            <Badge variant={order.status === 'delivered' ? 'default' : 'secondary'}>
+                            <Badge variant={order.status === 'DELIVERED' ? 'default' : 'secondary'}>
                               {order.status.replace('_', ' ')}
                             </Badge>
                           </div>
                         </div>
                         <div className="mt-4">
-                          <OrderTimeline status={order.status} steps={steps} />
+                          <OrderTimeline steps={steps} />
                         </div>
                       </div>
                       <ChevronRight className="h-5 w-5 text-muted-foreground shrink-0" />
@@ -107,10 +107,10 @@ function OrdersPage() {
       ) : (
         <div className="text-center py-16">
           <ClipboardList className="h-16 w-16 mx-auto mb-4 text-muted-foreground" />
-          <h3 className="text-lg font-semibold mb-2">No orders yet</h3>
-          <p className="text-muted-foreground mb-6">Start by exploring restaurants near you</p>
+          <h3 className="text-lg font-semibold mb-2">{t('orders.empty')}</h3>
+          <p className="text-muted-foreground mb-6">{t('orders.emptyHint')}</p>
           <Button asChild>
-            <Link to="/browse">Browse Restaurants</Link>
+            <Link to="/browse">{t('orders.browseRestaurants')}</Link>
           </Button>
         </div>
       )}

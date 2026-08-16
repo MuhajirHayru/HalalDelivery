@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { api } from '@/lib/axios'
 import { useToast } from '@/components/ui/toast'
+import { useAuthStore } from '@/store/auth-store'
 
 const loginSchema = z.object({
   email: z.string().email('Invalid email address'),
@@ -20,8 +21,9 @@ type LoginForm = z.infer<typeof loginSchema>
 function LoginPage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const [isDark, setIsDark] = useState(false)
+  const [, setIsDark] = useState(false)
   const { toast } = useToast()
+  const { setAuth } = useAuthStore()
 
   const {
     register,
@@ -41,16 +43,56 @@ function LoginPage() {
 
   const loginMutation = useMutation({
     mutationFn: async (data: LoginForm) => {
-      const response = await api.post('/auth/login/', data)
+      const response = await api.post('/accounts/login/', data)
       return response.data
     },
-    onSuccess: (data) => {
-      localStorage.setItem('access_token', data.access)
-      localStorage.setItem('refresh_token', data.refresh)
-      navigate('/browse')
+    onSuccess: async (data) => {
+      const { access, refresh } = data
+      sessionStorage.setItem('access_token', access)
+      sessionStorage.setItem('refresh_token', refresh)
+
+      try {
+        const userRes = await api.get('/accounts/users/me/')
+        setAuth(userRes.data, access, refresh)
+
+        const role = userRes.data.role
+        if (role === 'SUPER_ADMIN') {
+          navigate('/super-admin-dashboard')
+        } else if (role === 'ADMIN') {
+          navigate('/admin-dashboard')
+        } else if (role === 'RESTAURANT_OWNER' || role === 'RESTAURANT_STAFF') {
+          navigate('/restaurant-dashboard')
+        } else if (role === 'DELIVERY_RIDER') {
+          navigate('/rider-dashboard')
+        } else {
+          navigate('/browse')
+        }
+      } catch {
+        const role = data.role
+        setAuth({ id: data.id || 0, email: data.email || '', role: role || 'CUSTOMER', full_name: data.full_name || '' }, access, refresh)
+        if (role === 'SUPER_ADMIN') {
+          navigate('/super-admin-dashboard')
+        } else if (role === 'ADMIN') {
+          navigate('/admin-dashboard')
+        } else if (role === 'RESTAURANT_OWNER' || role === 'RESTAURANT_STAFF') {
+          navigate('/restaurant-dashboard')
+        } else if (role === 'DELIVERY_RIDER') {
+          navigate('/rider-dashboard')
+        } else {
+          navigate('/browse')
+        }
+      }
     },
-    onError: () => {
-      toast.error('Login failed. Please check your credentials.')
+    onError: (error: any) => {
+      const data = error.response?.data
+      const msg = data?.error?.message?.detail
+        || data?.error?.message?.email?.[0]
+        || data?.error?.message
+        || data?.detail
+        || data?.email?.[0]
+        || data?.non_field_errors?.[0]
+        || 'Login failed. Please check your credentials.'
+      toast.error(typeof msg === 'string' ? msg : JSON.stringify(msg))
     },
   })
 
@@ -61,32 +103,32 @@ function LoginPage() {
   return (
     <div className="space-y-6">
       <div className="space-y-2 text-center">
-        <h1 className="text-2xl font-bold">{t('common.login')}</h1>
+        <h1 className="text-2xl font-bold">{t('auth.loginTitle')}</h1>
         <p className="text-sm text-muted-foreground">
-          Enter your credentials to access your account
+          {t('auth.loginSubtitle')}
         </p>
       </div>
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         <div className="space-y-2">
-          <label className="text-sm font-medium">Email</label>
-          <Input type="email" placeholder="you@example.com" {...register('email')} />
+          <label className="text-sm font-medium">{t('auth.email')}</label>
+          <Input type="email" placeholder={t('auth.emailPlaceholder')} {...register('email')} />
           {errors.email && (
             <p className="text-sm text-destructive">{errors.email.message}</p>
           )}
         </div>
         <div className="space-y-2">
-          <label className="text-sm font-medium">Password</label>
+          <label className="text-sm font-medium">{t('auth.password')}</label>
           <Input type="password" placeholder="••••••••" {...register('password')} />
           {errors.password && (
             <p className="text-sm text-destructive">{errors.password.message}</p>
           )}
         </div>
         <Button type="submit" className="w-full" disabled={isSubmitting}>
-          {isSubmitting ? 'Signing in...' : t('common.login')}
+          {isSubmitting ? t('auth.signingIn') : t('common.login')}
         </Button>
       </form>
       <div className="text-center text-sm">
-        <span className="text-muted-foreground">Don't have an account? </span>
+        <span className="text-muted-foreground">{t('auth.noAccount')} </span>
         <Link to="/register" className="text-primary hover:underline">
           {t('common.register')}
         </Link>

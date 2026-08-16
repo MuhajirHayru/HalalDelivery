@@ -1,6 +1,10 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
-from .views import MenuCategoryViewSet, FoodViewSet, FoodImageViewSet, SizeViewSet, AddonViewSet, AddonCategoryViewSet, MealViewSet, ComboViewSet, SpecialOfferViewSet
+from .views import (
+    MenuCategoryViewSet, FoodViewSet, FoodImageViewSet, SizeViewSet,
+    AddonViewSet, AddonCategoryViewSet, MealViewSet, ComboViewSet,
+    SpecialOfferViewSet, PublicMenuCategoriesView, PublicMenuFoodsView,
+)
 
 router = DefaultRouter()
 router.register(r'categories', MenuCategoryViewSet, basename='menu-category')
@@ -14,5 +18,7 @@ router.register(r'combos', ComboViewSet, basename='combo')
 router.register(r'special-offers', SpecialOfferViewSet, basename='special-offer')
 
 urlpatterns = [
+    path('public/categories/', PublicMenuCategoriesView.as_view(), name='public-categories'),
+    path('public/foods/', PublicMenuFoodsView.as_view(), name='public-foods'),
     path('', include(router.urls)),
 ]

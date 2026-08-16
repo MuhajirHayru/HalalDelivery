@@ -1,26 +1,14 @@
-import { useState, useEffect } from 'react'
+import { useState, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useForm } from 'react-hook-form'
-import { z } from 'zod'
-import { zodResolver } from '@hookform/resolvers/zod'
 import { useTranslation } from 'react-i18next'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { RestaurantCard } from '@/components/features/restaurant-card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { usePlatformConfig } from '@/hooks/use-platform-config'
 import { api } from '@/lib/axios'
-import { Search, SlidersHorizontal } from 'lucide-react'
-
-const browseSchema = z.object({
-  search: z.string().optional(),
-  cuisine: z.string().optional(),
-  rating: z.number().optional(),
-  distance: z.number().optional(),
-  halalOnly: z.boolean().optional(),
-})
-
-type BrowseForm = z.infer<typeof browseSchema>
+import { Search, SlidersHorizontal, X } from 'lucide-react'
 
 interface Restaurant {
   id: number
@@ -34,88 +22,163 @@ interface Restaurant {
   isHalal: boolean
 }
 
+function mapRestaurant(data: any): Restaurant {
+  return {
+    id: data.id,
+    name: data.name,
+    image: data.logo || data.cover_image || '',
+    cuisine: data.cuisine_types || '',
+    rating: parseFloat(data.rating) || 0,
+    reviewCount: data.review_count || 0,
+    deliveryTime: data.estimated_prep_time || 30,
+    distance: data.delivery_radius_km || 5,
+    isHalal: data.halal_certified || false,
+  }
+}
+
 function BrowsePage() {
   const { t } = useTranslation()
-  const [filters, setFilters] = useState<BrowseForm>({})
+  const { config } = usePlatformConfig()
+  const [searchQuery, setSearchQuery] = useState('')
+  const [appliedSearch, setAppliedSearch] = useState('')
+  const [selectedCuisine, setSelectedCuisine] = useState<string>('')
+  const [halalOnly, setHalalOnly] = useState(false)
   const [showFilters, setShowFilters] = useState(false)
 
-  const { data: restaurants, isLoading } = useQuery({
-    queryKey: ['restaurants', filters],
+  const cuisines = ['All', ...config.cuisine_types]
+
+  const { data: allRestaurants, isLoading } = useQuery({
+    queryKey: ['restaurants'],
     queryFn: async () => {
-      const params = new URLSearchParams()
-      if (filters.search) params.append('search', filters.search)
-      if (filters.cuisine) params.append('cuisine', filters.cuisine)
-      if (filters.rating) params.append('rating', filters.rating.toString())
-      if (filters.distance) params.append('distance', filters.distance.toString())
-      if (filters.halalOnly) params.append('halalOnly', 'true')
-      const response = await api.get(`/restaurants/?${params.toString()}`)
-      return response.data.results as Restaurant[]
+      const response = await api.get('/restaurants/')
+      const raw: any[] = response.data.results || []
+      return raw.map(mapRestaurant)
     },
   })
 
-  const {
-    register,
-    watch,
-  } = useForm<BrowseForm>({
-    defaultValues: filters,
-  })
+  const filteredRestaurants = useMemo(() => {
+    if (!allRestaurants) return []
+    let result = allRestaurants
 
-  const searchValue = watch('search')
+    if (appliedSearch) {
+      const query = appliedSearch.toLowerCase()
+      result = result.filter(
+        (r) =>
+          r.name.toLowerCase().includes(query) ||
+          r.cuisine.toLowerCase().includes(query)
+      )
+    }
 
-  const cuisines = ['All', 'Middle Eastern', 'South Asian', 'Turkish', 'Indonesian', 'Moroccan']
+    if (selectedCuisine && selectedCuisine !== 'All') {
+      result = result.filter((r) => r.cuisine.toLowerCase().includes(selectedCuisine.toLowerCase()))
+    }
+
+    if (halalOnly) {
+      result = result.filter((r) => r.isHalal)
+    }
+
+    return result
+  }, [allRestaurants, appliedSearch, selectedCuisine, halalOnly])
+
+  const handleSearch = (e: React.FormEvent) => {
+    e.preventDefault()
+    setAppliedSearch(searchQuery)
+  }
+
+  const activeFilterCount = (selectedCuisine && selectedCuisine !== 'All' ? 1 : 0) + (halalOnly ? 1 : 0)
 
   return (
     <div className="max-w-7xl mx-auto px-4 py-8">
       <div className="mb-8">
-        <h1 className="text-3xl font-bold mb-2">Browse Restaurants</h1>
-        <p className="text-muted-foreground">Discover the best halal restaurants near you</p>
+        <h1 className="text-3xl font-bold mb-2">{t('browse.title')}</h1>
+        <p className="text-muted-foreground">{t('browse.subtitle')}</p>
       </div>
 
-      <div className="flex gap-4 mb-6">
+      <form onSubmit={handleSearch} className="flex gap-4 mb-6">
         <div className="relative flex-1">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
-            {...register('search')}
-            placeholder="Search restaurants or cuisines..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={t('common.searchPlaceholder')}
             className="pl-9"
           />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => { setSearchQuery(''); setAppliedSearch('') }}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
+        <Button type="submit" variant="default" className="gap-2">
+          <Search className="h-4 w-4" />
+          {t('browse.search')}
+        </Button>
         <Button
+          type="button"
           variant="outline"
           onClick={() => setShowFilters(!showFilters)}
-          className="gap-2"
+          className="gap-2 relative"
         >
           <SlidersHorizontal className="h-4 w-4" />
-          Filters
+          {t('browse.filters')}
+          {activeFilterCount > 0 && (
+            <span className="absolute -top-2 -right-2 h-5 w-5 rounded-full bg-primary text-primary-foreground text-xs flex items-center justify-center">
+              {activeFilterCount}
+            </span>
+          )}
         </Button>
-      </div>
+      </form>
 
       {showFilters && (
         <div className="glass rounded-xl p-4 mb-6 space-y-4">
-          <div className="flex flex-wrap gap-2">
-            {cuisines.map((cuisine) => (
-              <Badge
-                key={cuisine}
-                variant={filters.cuisine === cuisine ? 'default' : 'outline'}
-                className="cursor-pointer"
-                onClick={() => setFilters({ ...filters, cuisine: cuisine === 'All' ? undefined : cuisine })}
-              >
-                {cuisine}
-              </Badge>
-            ))}
+          <div>
+            <p className="text-sm font-medium mb-2">{t('browse.cuisine')}</p>
+            <div className="flex flex-wrap gap-2">
+              {cuisines.map((cuisine) => (
+                <Badge
+                  key={cuisine}
+                  variant={(selectedCuisine || 'All') === cuisine ? 'default' : 'outline'}
+                  className="cursor-pointer"
+                  onClick={() => setSelectedCuisine(cuisine === 'All' ? '' : cuisine)}
+                >
+                  {cuisine}
+                </Badge>
+              ))}
+            </div>
           </div>
           <div className="flex items-center gap-2">
             <input
               type="checkbox"
               id="halal"
-              checked={filters.halalOnly || false}
-              onChange={(e) => setFilters({ ...filters, halalOnly: e.target.checked })}
+              checked={halalOnly}
+              onChange={(e) => setHalalOnly(e.target.checked)}
               className="h-4 w-4 rounded border-border"
             />
-            <label htmlFor="halal" className="text-sm">Halal Only</label>
+            <label htmlFor="halal" className="text-sm">{t('browse.halalOnly')}</label>
           </div>
+          {activeFilterCount > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => { setSelectedCuisine(''); setHalalOnly(false) }}
+              className="text-destructive"
+            >
+              {t('common.clearFilters')}
+            </Button>
+          )}
         </div>
       )}
+
+      {appliedSearch || selectedCuisine || halalOnly ? (
+        <p className="text-sm text-muted-foreground mb-4">
+          {t('browse.found', { count: filteredRestaurants.length })}
+          {appliedSearch && <> for "{appliedSearch}"</>}
+        </p>
+      ) : null}
 
       {isLoading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -127,11 +190,20 @@ function BrowsePage() {
             </div>
           ))}
         </div>
-      ) : (
+      ) : filteredRestaurants.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {restaurants?.map((restaurant) => (
+          {filteredRestaurants.map((restaurant) => (
             <RestaurantCard key={restaurant.id} restaurant={restaurant} />
           ))}
+        </div>
+      ) : (
+        <div className="text-center py-16">
+          <Search className="h-16 w-16 mx-auto mb-4 text-muted-foreground opacity-50" />
+          <h3 className="text-lg font-semibold mb-2">{t('browse.noResults')}</h3>
+          <p className="text-muted-foreground mb-4">{t('browse.noResultsHint')}</p>
+          <Button variant="outline" onClick={() => { setSearchQuery(''); setAppliedSearch(''); setSelectedCuisine(''); setHalalOnly(false) }}>
+            {t('common.clearFilters')}
+          </Button>
         </div>
       )}
     </div>

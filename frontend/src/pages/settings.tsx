@@ -1,33 +1,25 @@
-import { useState } from 'react'
-import { useForm } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
-import { z } from 'zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Separator } from '@/components/ui/separator'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { api } from '@/lib/axios'
 import { useToast } from '@/components/ui/toast'
 import { useTranslation } from 'react-i18next'
-import { Globe, Bell, Lock, UserCog } from 'lucide-react'
+import { Globe, Bell, Lock } from 'lucide-react'
 
-const languageSchema = z.object({
-  language: z.string(),
-  notifications_enabled: z.boolean(),
-})
-
-type LanguageSettings = z.infer<typeof languageSchema>
+type LanguageSettings = {
+  language: string
+  notifications_enabled: boolean
+}
 
 function SettingsPage() {
   const { t, i18n } = useTranslation()
   const { toast } = useToast()
   const queryClient = useQueryClient()
 
-  const { data: settings, isLoading } = useQuery({
+  const { data: settings } = useQuery({
     queryKey: ['settings'],
     queryFn: async () => {
       const response = await api.get('/settings/')
@@ -44,14 +36,10 @@ function SettingsPage() {
       if (data.language) {
         i18n.changeLanguage(data.language)
       }
-      toast.success('Settings updated')
+      toast.success(t('settings.settingsUpdated'))
       queryClient.invalidateQueries({ queryKey: ['settings'] })
     },
   })
-
-  const onSubmit = (data: LanguageSettings) => {
-    updateMutation.mutate(data)
-  }
 
   const changeLanguage = (lng: string) => {
     i18n.changeLanguage(lng)
@@ -60,13 +48,13 @@ function SettingsPage() {
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-8">
-      <h1 className="text-3xl font-bold mb-6">Settings</h1>
+      <h1 className="text-3xl font-bold mb-6">{t('settings.title')}</h1>
 
       <Tabs defaultValue="general" className="space-y-6">
         <TabsList>
-          <TabsTrigger value="general">General</TabsTrigger>
-          <TabsTrigger value="notifications">Notifications</TabsTrigger>
-          <TabsTrigger value="privacy">Privacy</TabsTrigger>
+          <TabsTrigger value="general">{t('settings.general')}</TabsTrigger>
+          <TabsTrigger value="notifications">{t('settings.notifications')}</TabsTrigger>
+          <TabsTrigger value="privacy">{t('settings.privacy')}</TabsTrigger>
         </TabsList>
 
         <TabsContent value="general">
@@ -74,12 +62,12 @@ function SettingsPage() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Globe className="h-5 w-5" />
-                Language & Region
+                {t('settings.languageRegion')}
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-2">
-                <label className="text-sm font-medium">Language</label>
+                <label className="text-sm font-medium">{t('settings.language')}</label>
                 <select
                   value={i18n.language}
                   onChange={(e) => changeLanguage(e.target.value)}
@@ -105,24 +93,24 @@ function SettingsPage() {
             <CardContent className="space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="font-medium">Push Notifications</p>
-                  <p className="text-sm text-muted-foreground">Receive push notifications on your device</p>
+                  <p className="font-medium">{t('settings.pushNotifications')}</p>
+                  <p className="text-sm text-muted-foreground">{t('settings.pushNotificationsDesc')}</p>
                 </div>
                 <Switch defaultChecked={settings?.notifications_enabled} />
               </div>
               <Separator />
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="font-medium">Email Notifications</p>
-                  <p className="text-sm text-muted-foreground">Receive email updates about your orders</p>
+                  <p className="font-medium">{t('settings.emailNotifications')}</p>
+                  <p className="text-sm text-muted-foreground">{t('settings.emailNotificationsDesc')}</p>
                 </div>
                 <Switch defaultChecked />
               </div>
               <Separator />
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="font-medium">SMS Notifications</p>
-                  <p className="text-sm text-muted-foreground">Receive SMS updates for order status</p>
+                  <p className="font-medium">{t('settings.smsNotifications')}</p>
+                  <p className="text-sm text-muted-foreground">{t('settings.smsNotificationsDesc')}</p>
                 </div>
                 <Switch />
               </div>
@@ -135,27 +123,27 @@ function SettingsPage() {
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
                 <Lock className="h-5 w-5" />
-                Privacy & Security
+                {t('settings.privacySecurity')}
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="font-medium">Profile Visibility</p>
-                  <p className="text-sm text-muted-foreground">Make your profile visible to other users</p>
+                  <p className="font-medium">{t('settings.profileVisibility')}</p>
+                  <p className="text-sm text-muted-foreground">{t('settings.profileVisibilityDesc')}</p>
                 </div>
                 <Switch defaultChecked />
               </div>
               <Separator />
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="font-medium">Share Location</p>
-                  <p className="text-sm text-muted-foreground">Allow app to access your location for delivery</p>
+                  <p className="font-medium">{t('settings.shareLocation')}</p>
+                  <p className="text-sm text-muted-foreground">{t('settings.shareLocationDesc')}</p>
                 </div>
                 <Switch defaultChecked />
               </div>
               <Separator />
-              <Button variant="destructive">Delete Account</Button>
+              <Button variant="destructive" onClick={() => {}}>{t('settings.deleteAccount')}</Button>
             </CardContent>
           </Card>
         </TabsContent>

@@ -9,7 +9,7 @@ from rest_framework.views import APIView
 from rest_framework.permissions import AllowAny
 from rest_framework import status
 from .models import PaymentTransaction, PaymentRefund, PaymentStatus
-from ..orders.models import Order, OrderStatusHistory
+from ..orders.models import Order, OrderStatusHistory, OrderStatus
 import stripe
 
 logger = logging.getLogger(__name__)
@@ -45,7 +45,7 @@ class StripeWebhookView(APIView):
                     txn.save()
 
                     if txn.order:
-                        txn.order.payment_status = Order.PaymentStatus.PAID
+                        txn.order.payment_status = 'PAID'
                         txn.order.save()
                         OrderStatusHistory.objects.create(
                             order=txn.order, status=OrderStatus.CONFIRMED, notes='Payment confirmed via Stripe'

@@ -1,15 +1,9 @@
-from django.urls import path, include
-from rest_framework.routers import DefaultRouter
-from .views import CountryViewSet, StateViewSet, CityViewSet, ZoneViewSet, NeighborhoodViewSet, AddressViewSet
-
-router = DefaultRouter()
-router.register(r'countries', CountryViewSet, basename='country')
-router.register(r'states', StateViewSet, basename='state')
-router.register(r'cities', CityViewSet, basename='city')
-router.register(r'zones', ZoneViewSet, basename='zone')
-router.register(r'neighborhoods', NeighborhoodViewSet, basename='neighborhood')
-router.register(r'addresses', AddressViewSet, basename='address')
+from django.urls import path
+from . import views
 
 urlpatterns = [
-    path('', include(router.urls)),
+    path('addresses/', views.addresses_list, name='addresses-list'),
+    path('addresses/create/', views.addresses_create, name='addresses-create'),
+    path('addresses/<int:pk>/', views.addresses_detail, name='addresses-detail'),
+    path('cities/', views.cities_list, name='cities-list'),
 ]

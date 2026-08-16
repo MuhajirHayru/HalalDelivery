@@ -39,11 +39,15 @@ class CouponViewSet(viewsets.ModelViewSet):
             return Response({'valid': False, 'error': 'Invalid coupon code'}, status=status.HTTP_404_NOT_FOUND)
         if not coupon.is_valid:
             return Response({'valid': False, 'error': 'Coupon is not valid'}, status=status.HTTP_400_BAD_REQUEST)
-        if Decimal(str(order_amount)) < coupon.min_order_amount:
+        try:
+            order_amount = Decimal(str(order_amount))
+        except Exception:
+            return Response({'valid': False, 'error': 'Invalid order amount'}, status=status.HTTP_400_BAD_REQUEST)
+        if order_amount < coupon.min_order_amount:
             return Response({'valid': False, 'error': 'Minimum order amount not met'}, status=status.HTTP_400_BAD_REQUEST)
         discount = coupon.discount_value
         if coupon.discount_type == 'PERCENTAGE':
-            discount = (coupon.discount_value / Decimal('100')) * Decimal(str(order_amount))
+            discount = (coupon.discount_value / Decimal('100')) * order_amount
             if coupon.max_discount_amount and discount > coupon.max_discount_amount:
                 discount = coupon.max_discount_amount
         return Response({'valid': True, 'discount': discount, 'coupon': CouponSerializer(coupon).data})

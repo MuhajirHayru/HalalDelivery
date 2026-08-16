@@ -1,6 +1,6 @@
+from django.conf import settings
 from django.db import models
 from core.base import BaseModel, ActiveQuerySet, ActiveManager, PointField, HAS_GEODJANGO
-from ..locations.models import City, Zone
 
 
 class RestaurantStatus(models.TextChoices):
@@ -22,7 +22,7 @@ class RestaurantType(models.TextChoices):
 
 
 class Restaurant(BaseModel):
-    owner = models.ForeignKey('users.User', on_delete=models.CASCADE, related_name='restaurants')
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='restaurants')
     name = models.CharField(max_length=255)
     slug = models.SlugField(max_length=255, unique=True)
     brand_name = models.CharField(max_length=255, blank=True)
@@ -47,8 +47,8 @@ class Restaurant(BaseModel):
     business_license = models.CharField(max_length=100, blank=True)
     tax_number = models.CharField(max_length=100, blank=True)
     street = models.CharField(max_length=255)
-    city = models.ForeignKey(City, on_delete=models.SET_NULL, null=True, blank=True, related_name='restaurants')
-    zone = models.ForeignKey(Zone, on_delete=models.SET_NULL, null=True, blank=True, related_name='restaurants')
+    city = models.CharField(max_length=100, blank=True)
+    zone = models.CharField(max_length=100, blank=True)
     location = PointField(srid=4326, null=True, blank=True)
     postal_code = models.CharField(max_length=20, blank=True)
     latitude = models.FloatField(null=True, blank=True)
@@ -83,11 +83,57 @@ class Restaurant(BaseModel):
         return self.name
 
     def save(self, *args, **kwargs):
+        previous = None
+        if self.pk:
+            try:
+                previous = Restaurant.objects.get(pk=self.pk)
+            except Restaurant.DoesNotExist:
+                pass
         if HAS_GEODJANGO and self.latitude and self.longitude and not self.location:
             from django.contrib.gis.geos import Point
             self.location = Point(self.longitude, self.latitude, srid=4326)
         super().save(*args, **kwargs)
+        if previous is not None:
+            for field_name in ('logo', 'cover_image', 'banner_image'):
+                old_field = getattr(previous, field_name)
+                new_field = getattr(self, field_name)
+                if old_field and (new_field is None or old_field.name != new_field.name):
+                    old_field.delete(save=False)
 
     @property
     def is_active(self):
         return self.status == RestaurantStatus.APPROVED and self.is_open_now and not self.is_deleted
+
+
+class RestaurantStaff(models.Model):
+    restaurant = models.ForeignKey(
+        Restaurant, on_delete=models.CASCADE, related_name='staff', related_query_name='staff_member'
+    )
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='staff_memberships')
+    can_manage_menu = models.BooleanField(default=True)
+    can_manage_orders = models.BooleanField(default=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'restaurants_staff'
+        unique_together = [('restaurant', 'user')]
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.user_id} @ {self.restaurant_id}'
+
+
+class FavoriteRestaurant(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='favorite_restaurants')
+    restaurant = models.ForeignKey(Restaurant, on_delete=models.CASCADE, related_name='favorited_by')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'restaurants_favorite_restaurant'
+        unique_together = [('user', 'restaurant')]
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.user.email} -> {self.restaurant.name}'

@@ -1,18 +1,14 @@
-import { useState } from 'react'
+import { useState, useMemo } from 'react'
 import { useParams, Link } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { useTranslation } from 'react-i18next'
+import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Avatar } from '@/components/ui/avatar'
-import { Rating } from '@/components/features/rating'
 import { FoodCard } from '@/components/features/food-card'
 import { api } from '@/lib/axios'
 import { useCartStore } from '@/store/cart-store'
 import { Star, Clock, MapPin, Heart, Share2, ChevronLeft } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { useToast } from '@/components/ui/toast'
 
 interface Restaurant {
   id: number
@@ -31,27 +27,45 @@ interface Restaurant {
 interface FoodItem {
   id: number
   name: string
-  description: string
-  price: number
-  image: string
-  category: string
-  isHalal: boolean
-  popular: boolean
+  slug: string
+  short_description: string
+  base_price: string
+  discount_price: string | null
+  effective_price?: string | null
+  category: { id: number; name: string } | null
+  image: string | null
+  status: string
+  is_featured: boolean
+  prep_time_minutes: number
+}
+
+function mapRestaurant(data: any): Restaurant {
+  return {
+    id: data.id,
+    name: data.name,
+    image: data.logo || data.cover_image || '',
+    cuisine: data.cuisine_types || '',
+    rating: parseFloat(data.rating) || 0,
+    reviewCount: data.review_count || 0,
+    deliveryTime: data.estimated_prep_time || 30,
+    distance: data.delivery_radius_km || 5,
+    isHalal: data.halal_certified || false,
+    description: data.description || '',
+    address: [data.street, data.city, data.zone].filter(Boolean).join(', ') || data.address || '',
+  }
 }
 
 function RestaurantDetailPage() {
   const { id } = useParams<{ id: string }>()
-  const { t } = useTranslation()
-  const queryClient = useQueryClient()
-  const { toast } = useToast()
-  const { items, addItem } = useCartStore()
+  const { items } = useCartStore()
   const [isFavorite, setIsFavorite] = useState(false)
+  const [selectedCategory, setSelectedCategory] = useState<string>('All')
 
   const { data: restaurant, isLoading: restaurantLoading } = useQuery({
     queryKey: ['restaurant', id],
     queryFn: async () => {
       const response = await api.get(`/restaurants/${id}/`)
-      return response.data as Restaurant
+      return mapRestaurant(response.data)
     },
   })
 
@@ -59,9 +73,35 @@ function RestaurantDetailPage() {
     queryKey: ['menu', id],
     queryFn: async () => {
       const response = await api.get(`/restaurants/${id}/menu/`)
-      return response.data.results as FoodItem[]
+      return (response.data.foods || []) as FoodItem[]
     },
   })
+
+  const categories = useMemo(() => {
+    if (!menu) return []
+    const cats: string[] = []
+    menu.forEach((item) => {
+      const name = item.category?.name
+      if (name && !cats.includes(name)) cats.push(name)
+    })
+    return ['All', ...cats]
+  }, [menu])
+
+  const filteredMenu = useMemo(() => {
+    if (!menu) return []
+    if (selectedCategory === 'All') return menu
+    return menu.filter((item) => item.category?.name === selectedCategory)
+  }, [menu, selectedCategory])
+
+  const categoryCounts = useMemo(() => {
+    if (!menu) return {}
+    const counts: Record<string, number> = { All: menu.length }
+    menu.forEach((item) => {
+      const name = item.category?.name || 'Uncategorized'
+      counts[name] = (counts[name] || 0) + 1
+    })
+    return counts
+  }, [menu])
 
   const cartItemCount = items.reduce((sum, item) => sum + item.quantity, 0)
 
@@ -141,27 +181,73 @@ function RestaurantDetailPage() {
             </p>
           </div>
 
-          <div className="space-y-4">
-            <h2 className="text-2xl font-bold">Menu</h2>
-            {menuLoading ? (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {Array(6).fill(0).map((_, i) => (
-                  <Skeleton key={i} className="h-48 w-full rounded-xl" />
-                ))}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {menu?.map((item) => (
-                  <FoodCard key={item.id} food={item} restaurantId={restaurant?.id} restaurantName={restaurant?.name} />
-                ))}
-              </div>
-            )}
+          <div className="space-y-6">
+            <div>
+              <h2 className="text-2xl font-bold mb-4">Menu</h2>
+              {menuLoading ? (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {Array(6).fill(0).map((_, i) => (
+                    <Skeleton key={i} className="h-48 w-full rounded-xl" />
+                  ))}
+                </div>
+              ) : (
+                <>
+                  <div className="flex gap-2 overflow-x-auto pb-4 mb-4 scrollbar-hide">
+                    {categories.map((category) => (
+                      <Button
+                        key={category}
+                        variant={selectedCategory === category ? 'default' : 'outline'}
+                        size="sm"
+                        className={cn(
+                          'shrink-0 rounded-full',
+                          selectedCategory === category && 'shadow-md'
+                        )}
+                        onClick={() => setSelectedCategory(category)}
+                      >
+                        {category}
+                        {categoryCounts[category] && (
+                          <Badge variant="secondary" className="ml-2 h-5 min-w-5 text-xs">
+                            {categoryCounts[category]}
+                          </Badge>
+                        )}
+                      </Button>
+                    ))}
+                  </div>
+
+                  {filteredMenu.length > 0 ? (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {filteredMenu.map((item) => (
+                        <FoodCard
+                          key={item.id}
+                          food={{
+                            id: item.id,
+                            name: item.name,
+                            description: item.short_description,
+                            price: parseFloat(item.effective_price ?? (item.base_price || '0')),
+                            image: item.image || '',
+                            category: item.category?.name || '',
+                            isHalal: false,
+                            popular: item.is_featured,
+                          }}
+                          restaurantId={restaurant?.id}
+                          restaurantName={restaurant?.name}
+                        />
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="text-center py-12 text-muted-foreground">
+                      <p>No items in this category</p>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
           </div>
         </div>
       )}
 
       {cartItemCount > 0 && (
-        <div className="fixed bottom-6 right-6">
+        <div className="fixed bottom-6 right-6 z-50">
           <Link to="/cart">
             <Button size="lg" className="shadow-lg gap-2">
               Cart ({cartItemCount})

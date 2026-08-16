@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react'
-import { api } from '@/lib/axios'
 
 interface CartItem {
   id: number

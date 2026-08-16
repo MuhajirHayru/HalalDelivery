@@ -1,6 +1,4 @@
 import { useState, useEffect } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { api } from '@/lib/axios'
 
 interface Location {
   latitude: number
@@ -41,17 +39,7 @@ function useLocation() {
     }
   }, [])
 
-  const { data: address } = useQuery({
-    queryKey: ['address', location],
-    queryFn: async () => {
-      if (!location) return null
-      const res = await api.get(`/geocoding/reverse/?lat=${location.latitude}&lon=${location.longitude}`)
-      return res.data.display_name
-    },
-    enabled: !!location,
-  })
-
-  return { location, address, error }
+  return { location, address: location?.address || null, error }
 }
 
 export { useLocation }

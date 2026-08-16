@@ -7,7 +7,7 @@ from django.db.models import Avg
 
 from .models import Review, ReviewImage, ReviewReply
 from .serializers import ReviewSerializer, ReviewCreateSerializer, ReviewImageSerializer, ReviewReplySerializer
-from ..users.permissions import IsOwnerOrAdmin
+from ..accounts.permissions import IsOwnerOrAdmin
 
 
 class ReviewViewSet(viewsets.ModelViewSet):

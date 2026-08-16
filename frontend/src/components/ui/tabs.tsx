@@ -1,30 +1,16 @@
 import * as React from 'react'
-import { cva, type VariantProps } from 'class-variance-authority'
+import { cva } from 'class-variance-authority'
 import { cn } from '@/lib/utils'
 
-const tabsVariants = cva(
-  'inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50',
-  {
-    variants: {
-      variant: {
-        default: 'bg-transparent shadow-none',
-      },
-    },
-    defaultVariants: {
-      variant: 'default',
-    },
-  }
-)
-
 interface TabsProps {
-  defaultValue: string
+  defaultValue?: string
   value?: string
   onValueChange?: (value: string) => void
   children: React.ReactNode
   className?: string
 }
 
-function Tabs({ defaultValue, value, onValueChange, children, className }: TabsProps) {
+function Tabs({ defaultValue = '', value, onValueChange, children, className }: TabsProps) {
   const [internalValue, setInternalValue] = React.useState(defaultValue)
   const currentValue = value ?? internalValue
 
@@ -60,6 +46,8 @@ interface TabsListProps extends Omit<React.HTMLAttributes<HTMLDivElement>, 'onCh
 }
 
 function TabsList({ className, activeValue, onChange, ...props }: TabsListProps) {
+  void activeValue
+  void onChange
   return <div className={cn(tabsListVariants(), className)} {...props} />
 }
 
@@ -91,12 +79,14 @@ const tabsContentVariants = cva('', {
   defaultVariants: {},
 })
 
-interface TabsContentProps extends React.HTMLAttributes<HTMLDivElement> {
+interface TabsContentProps extends Omit<React.HTMLAttributes<HTMLDivElement>, 'onChange'> {
   value: string
   activeValue?: string
+  onChange?: (value: string) => void
 }
 
-function TabsContent({ value, activeValue, className, ...props }: TabsContentProps) {
+function TabsContent({ value, activeValue, onChange, className, ...props }: TabsContentProps) {
+  void onChange
   if (activeValue !== value) return null
   return <div className={cn(tabsContentVariants(), className)} {...props} />
 }

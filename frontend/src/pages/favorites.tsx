@@ -1,12 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { api } from '@/lib/axios'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
-import { formatCurrency } from '@/lib/utils'
 import { Heart, Clock } from 'lucide-react'
 
 interface FavoriteRestaurant {
@@ -31,8 +29,8 @@ function FavoritesPage() {
 
   return (
     <div className="max-w-6xl mx-auto px-4 py-8">
-      <h1 className="text-3xl font-bold mb-2">Favorites</h1>
-      <p className="text-muted-foreground mb-8">Your favorite restaurants</p>
+      <h1 className="text-3xl font-bold mb-2">{t('favorites.title')}</h1>
+      <p className="text-muted-foreground mb-8">{t('favorites.subtitle')}</p>
 
       {isLoading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -51,7 +49,7 @@ function FavoritesPage() {
       ) : favorites && favorites.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {favorites.map((restaurant) => (
-            <Link key={restaurant.id} to={`/restaurant/${restaurant.id}`}>
+            <Link key={restaurant.id} to={`/restaurants/${restaurant.id}`}>
               <Card className="h-full hover:shadow-lg transition-shadow">
                 <CardContent className="p-0">
                   <div className="relative aspect-[4/3]">
@@ -85,10 +83,10 @@ function FavoritesPage() {
       ) : (
         <div className="text-center py-16">
           <Heart className="h-16 w-16 mx-auto mb-4 text-muted-foreground opacity-50" />
-          <h3 className="text-lg font-semibold mb-2">No favorites yet</h3>
-          <p className="text-muted-foreground mb-6">Start exploring and add restaurants to your favorites</p>
+          <h3 className="text-lg font-semibold mb-2">{t('favorites.empty')}</h3>
+          <p className="text-muted-foreground mb-6">{t('favorites.emptyHint')}</p>
           <Button asChild>
-            <Link to="/browse">Browse Restaurants</Link>
+            <Link to="/browse">{t('favorites.browseRestaurants')}</Link>
           </Button>
         </div>
       )}

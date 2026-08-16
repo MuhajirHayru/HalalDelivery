@@ -85,7 +85,8 @@ class Order(BaseModel):
 
     def save(self, *args, **kwargs):
         if not self.order_number:
-            self.order_number = f'HD{timezone.now().strftime("%Y%m%d%H%M%S")}{self.id or 0}'.replace('HDHD', 'HD')
+            from uuid import uuid4
+            self.order_number = f'HD{timezone.now().strftime("%Y%m%d%H%M%S")}{uuid4().hex[:6].upper()}'
         super().save(*args, **kwargs)
 
     @property

@@ -1,19 +1,17 @@
 import { useQuery } from '@tanstack/react-query'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Separator } from '@/components/ui/separator'
 import { api } from '@/lib/axios'
 import { useToast } from '@/components/ui/toast'
-import { Bell, Check, Trash2, Settings, Package } from 'lucide-react'
-import { cn, formatDistance } from '@/lib/utils'
-import { Link } from 'react-router-dom'
+import { Bell, Check } from 'lucide-react'
+import { cn, timeAgo } from '@/lib/utils'
 
 interface Notification {
   id: number
   title: string
-  message: string
-  read: boolean
+  body: string
+  is_read: boolean
   created_at: string
   link?: string
 }
@@ -31,7 +29,7 @@ function NotificationsPage() {
 
   const markAsRead = async (id: number) => {
     try {
-      await api.post(`/notifications/${id}/mark-read/`)
+      await api.post(`/notifications/${id}/mark_read/`)
       refetch()
     } catch {
       toast.error('Failed to mark notification as read')
@@ -40,7 +38,7 @@ function NotificationsPage() {
 
   const markAllAsRead = async () => {
     try {
-      await api.post('/notifications/mark-all-read/')
+      await api.post('/notifications/mark_all_read/')
       refetch()
       toast.success('All notifications marked as read')
     } catch {
@@ -54,7 +52,7 @@ function NotificationsPage() {
         <div>
           <h1 className="text-3xl font-bold">Notifications</h1>
           <p className="text-muted-foreground">
-            {notifications?.filter((n) => !n.read).length || 0} unread
+            {notifications?.filter((n) => !n.is_read).length || 0} unread
           </p>
         </div>
         <Button variant="outline" onClick={markAllAsRead}>
@@ -85,30 +83,30 @@ function NotificationsPage() {
                     key={notification.id}
                     className={cn(
                       'flex items-start gap-4 p-4 hover:bg-accent transition-colors cursor-pointer',
-                      !notification.read && 'bg-primary/5'
+                      !notification.is_read && 'bg-primary/5'
                     )}
                     onClick={() => markAsRead(notification.id)}
                   >
                     <div className={cn(
                       'h-10 w-10 rounded-full flex items-center justify-center shrink-0',
-                      !notification.read ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'
+                      !notification.is_read ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'
                     )}>
                       <Bell className="h-5 w-5" />
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between">
-                        <p className={cn('font-medium text-sm', !notification.read && 'text-foreground')}>
+                        <p className={cn('font-medium text-sm', !notification.is_read && 'text-foreground')}>
                           {notification.title}
                         </p>
-                        {!notification.read && (
+                        {!notification.is_read && (
                           <span className="h-2 w-2 rounded-full bg-primary shrink-0" />
                         )}
                       </div>
                       <p className="text-sm text-muted-foreground line-clamp-2">
-                        {notification.message}
+                        {notification.body}
                       </p>
                       <p className="text-xs text-muted-foreground mt-1">
-                        {formatDistance(new Date(notification.created_at).getTime() / 1000)}
+                        {timeAgo(notification.created_at)}
                       </p>
                     </div>
                   </div>

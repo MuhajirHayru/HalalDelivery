@@ -1,28 +1,27 @@
 import { Link, useLocation } from 'react-router-dom'
-import { cn } from '@/lib/utils'
 import { useTranslation } from 'react-i18next'
+import { usePlatformConfig } from '@/hooks/use-platform-config'
 import { Button } from '@/components/ui/button'
-import {
-  Search,
-  ShoppingCart,
-  User,
-  Menu,
-  X,
-  Globe,
-} from 'lucide-react'
+import { Search, ShoppingCart, User, Menu, X } from 'lucide-react'
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 
 function Navbar() {
   const location = useLocation()
   const { t, i18n } = useTranslation()
+  const { config } = usePlatformConfig()
   const [mobileOpen, setMobileOpen] = useState(false)
 
   const links = [
-    { href: '/browse', label: t('common.explore') || 'Explore' },
-    { href: '/cart', label: t('common.cart') || 'Cart' },
-    { href: '/profile', label: t('common.profile') || 'Profile' },
+    { href: '/browse', label: t('common.explore') },
+    { href: '/cart', label: t('common.cart') },
+    { href: '/profile', label: t('common.profile') },
   ]
+
+  const languageOptions = config.supported_languages.map((lng) => {
+    const labels: Record<string, string> = { en: 'EN', ar: 'AR', fr: 'FR', am: 'AM', tr: 'TR', so: 'SO' }
+    return { value: lng, label: labels[lng] || lng.toUpperCase() }
+  })
 
   return (
     <nav className="sticky top-0 z-50 border-b border-border/40 bg-background/80 backdrop-blur-md">
@@ -30,8 +29,7 @@ function Navbar() {
         <div className="flex items-center justify-between h-14">
           <div className="flex items-center gap-6">
             <Link to="/" className="text-xl font-bold text-primary">
-              HalalDelivery
-              <span className="ml-2 text-[10px] font-bold uppercase tracking-wider bg-secondary text-secondary-foreground px-1.5 py-0.5 rounded">MVP</span>
+              {config.platform_name}
             </Link>
             <div className="hidden md:flex items-center gap-1">
               {links.map((link) => (
@@ -52,7 +50,7 @@ function Navbar() {
               <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <input
                 type="text"
-                placeholder={t('common.search') || 'Search...'}
+                placeholder={t('common.search')}
                 className="h-9 w-64 rounded-md border border-input bg-transparent pl-9 pr-3 text-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
               />
             </div>
@@ -61,9 +59,9 @@ function Navbar() {
               onChange={(e) => i18n.changeLanguage(e.target.value)}
               className="bg-transparent text-sm border border-border rounded-md px-2 py-1.5"
             >
-              <option value="en">EN</option>
-              <option value="ar">AR</option>
-              <option value="fr">FR</option>
+              {languageOptions.map((opt) => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
             </select>
             <Button variant="ghost" size="icon" asChild>
               <Link to="/cart">

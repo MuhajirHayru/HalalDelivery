@@ -1,6 +1,5 @@
-import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { useNavigate, Link } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -50,27 +49,27 @@ function VerifyOtpPage() {
   return (
     <div className="space-y-6">
       <div className="space-y-2 text-center">
-        <h1 className="text-2xl font-bold">Verify your email</h1>
+        <h1 className="text-2xl font-bold">{t('auth.verifyTitle')}</h1>
         <p className="text-sm text-muted-foreground">
-          Enter the 6-digit code sent to your email
+          {t('auth.verifySubtitle')}
         </p>
       </div>
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         <div className="space-y-2">
-          <label className="text-sm font-medium">OTP Code</label>
-          <Input type="text" placeholder="123456" maxLength={6} {...register('otp')} />
+          <label className="text-sm font-medium">{t('auth.otpCode')}</label>
+          <Input type="text" placeholder={t('auth.otpPlaceholder')} maxLength={6} {...register('otp')} />
           {errors.otp && (
             <p className="text-sm text-destructive">{errors.otp.message}</p>
           )}
         </div>
         <Button type="submit" className="w-full" disabled={isSubmitting}>
-          {isSubmitting ? 'Verifying...' : 'Verify'}
+          {isSubmitting ? t('auth.verifying') : t('auth.verify')}
         </Button>
       </form>
       <div className="text-center text-sm">
-        <span className="text-muted-foreground">Didn't receive the code? </span>
+        <span className="text-muted-foreground">{t('auth.resendQuestion')}</span>
         <button type="button" className="text-primary hover:underline">
-          Resend
+          {t('auth.resend')}
         </button>
       </div>
     </div>
