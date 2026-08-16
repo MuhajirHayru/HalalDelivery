@@ -3,7 +3,7 @@ FROM node:20-slim
 WORKDIR /app/frontend
 
 COPY frontend/package*.json ./
-RUN npm ci --only=production
+RUN npm ci
 
 COPY frontend/ .
 
