@@ -112,6 +112,7 @@ class RiderProfile(models.Model):
     is_available = models.BooleanField(default=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='offline')
     current_location = models.JSONField(default=dict, blank=True)
+    last_location_updated_at = models.DateTimeField(null=True, blank=True)
     rating_avg = models.DecimalField(max_digits=3, decimal_places=2, default=0)
     rating_count = models.PositiveIntegerField(default=0)
     total_deliveries = models.PositiveIntegerField(default=0)

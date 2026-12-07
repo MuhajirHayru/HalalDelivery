@@ -5,6 +5,7 @@ delivery status lifecycle.
 from decimal import Decimal
 
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
@@ -63,6 +64,27 @@ class RiderApiTestCase(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.data['count'], 1)
         self.assertEqual(resp.data['results'][0]['orderId'], self.order.id)
+
+    def test_delivery_payload_contains_full_endpoints_and_delivery_notes(self):
+        self.restaurant.latitude = 9.01
+        self.restaurant.longitude = 38.75
+        self.restaurant.save()
+        self.order.delivery_location = {'latitude': 9.02, 'longitude': 38.76}
+        self.order.delivery_notes = 'Call when outside'
+        self.order.save()
+        self.delivery.dropoff_location = {'latitude': 999, 'longitude': 38.76}
+        self.delivery.dropoff_instructions = 'Use the side entrance'
+        self.delivery.save()
+
+        resp = self.client.get('/api/v1/riders/delivery-requests/', **bearer(self.rider))
+
+        payload = resp.data['results'][0]
+        self.assertEqual(payload['restaurant']['address'], 'Bole, Addis Ababa')
+        self.assertEqual(payload['restaurant']['latitude'], 9.01)
+        self.assertEqual(payload['customer']['latitude'], 9.02)
+        self.assertEqual(payload['dropoff_location']['longitude'], 38.76)
+        self.assertEqual(payload['delivery_notes'], 'Call when outside')
+        self.assertEqual(payload['dropoff_instructions'], 'Use the side entrance')
 
     def _make_other_delivery(self):
         other_rider = User.objects.create_user(email='rider2@test.com', role='DELIVERY_RIDER', password='testpass123')
@@ -202,4 +224,37 @@ class RiderApiTestCase(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.profile.refresh_from_db()
         self.assertEqual(self.profile.current_location['latitude'], 9.01)
+        self.assertIsNotNone(self.profile.last_location_updated_at)
+        self.assertEqual(resp.data['last_location_updated_at'], self.profile.last_location_updated_at)
         self.assertEqual(self.delivery.tracking_points.count(), 1)
+
+    def test_location_update_rejects_out_of_range_coordinates(self):
+        response = self.client.post(
+            '/api/v1/riders/location/',
+            data={'latitude': 91, 'longitude': 38},
+            format='json',
+            **bearer(self.rider),
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.delivery.tracking_points.count(), 0)
+
+    def test_going_offline_clears_last_known_location(self):
+        self.delivery.status = DeliveryStatus.DELIVERED
+        self.delivery.save()
+        self.profile.status = 'online'
+        self.profile.current_location = {'latitude': 9.01, 'longitude': 38.74}
+        self.profile.last_location_updated_at = timezone.now()
+        self.profile.save()
+
+        resp = self.client.patch(
+            '/api/v1/riders/me/',
+            data={'status': 'offline'},
+            format='json',
+            **bearer(self.rider),
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.current_location, {})
+        self.assertIsNone(self.profile.last_location_updated_at)

@@ -13,6 +13,7 @@ from ..restaurants.services import restaurants_for_user
 from ..delivery.models import Delivery, DeliveryStatus
 from ..delivery.services import assign_rider_to_delivery
 from ..delivery.serializers import DeliveryTrackingSerializer
+from ..locations import maps
 
 RESTAURANT_MANAGED_STATUSES = {
     OrderStatus.CONFIRMED,
@@ -245,14 +246,37 @@ class OrderViewSet(viewsets.ModelViewSet):
         order = self.get_object()
         delivery = Delivery.objects.filter(order=order).first()
         if not delivery:
-            return Response({'tracking': [], 'status': order.status})
+            return Response({'tracking': [], 'route': [], 'status': order.status})
         tracking = delivery.tracking_points.all()
         serializer = DeliveryTrackingSerializer(tracking, many=True)
-        data = {'tracking': serializer.data, 'status': order.status}
+        dropoff = delivery.dropoff_location or {}
+        data = {
+            'tracking': serializer.data,
+            'route': [],
+            'status': order.status,
+            'delivery_status': delivery.status,
+            'dropoff_latitude': dropoff.get('latitude'),
+            'dropoff_longitude': dropoff.get('longitude'),
+        }
         order_data = OrderSerializer(order, context=self.get_serializer_context()).data
         for field in ('rider_latitude', 'rider_longitude', 'restaurant_latitude', 'restaurant_longitude',
+                      'rider_location_updated_at', 'rider_location_is_stale',
                       'estimated_arrival', 'distance_remaining'):
             data[field] = order_data.get(field)
+        if (
+            delivery.status in (DeliveryStatus.PICKED_UP, DeliveryStatus.ON_THE_WAY, DeliveryStatus.ARRIVED)
+            and not data['rider_location_is_stale']
+            and data['rider_latitude'] is not None
+            and data['rider_longitude'] is not None
+            and data['dropoff_latitude'] is not None
+            and data['dropoff_longitude'] is not None
+        ):
+            route = maps.directions(
+                f"{data['rider_latitude']},{data['rider_longitude']}",
+                f"{data['dropoff_latitude']},{data['dropoff_longitude']}",
+            )
+            if route:
+                data['route'] = route['coordinates']
         return Response(data)
 
 

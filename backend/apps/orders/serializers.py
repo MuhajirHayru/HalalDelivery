@@ -4,6 +4,7 @@ from django.utils import timezone
 from .models import Order, OrderItem, OrderStatusHistory, OrderRating, CartItem
 from ..menu.serializers import FoodSerializer
 from django.apps import apps
+from ..accounts.location import is_location_stale
 
 
 class OrderItemSerializer(serializers.ModelSerializer):
@@ -31,6 +32,8 @@ class OrderSerializer(serializers.ModelSerializer):
     restaurant_longitude = serializers.SerializerMethodField()
     rider_latitude = serializers.SerializerMethodField()
     rider_longitude = serializers.SerializerMethodField()
+    rider_location_updated_at = serializers.SerializerMethodField()
+    rider_location_is_stale = serializers.SerializerMethodField()
     estimated_arrival = serializers.SerializerMethodField()
     distance_remaining = serializers.SerializerMethodField()
 
@@ -41,7 +44,8 @@ class OrderSerializer(serializers.ModelSerializer):
                   'delivery_fee', 'service_fee', 'tax_amount', 'total', 'currency', 'notes',
                   'delivery_notes', 'address', 'delivery_location', 'estimated_delivery_time',
                   'actual_delivery_time', 'restaurant_latitude', 'restaurant_longitude',
-                  'rider_latitude', 'rider_longitude', 'estimated_arrival', 'distance_remaining',
+                  'rider_latitude', 'rider_longitude', 'rider_location_updated_at',
+                  'rider_location_is_stale', 'estimated_arrival', 'distance_remaining',
                   'items', 'status_history', 'created_at', 'updated_at')
         read_only_fields = ('id', 'order_number', 'customer', 'created_at', 'updated_at')
 
@@ -50,6 +54,7 @@ class OrderSerializer(serializers.ModelSerializer):
         rider_loc = None
         delivery_status = None
         distance_km = None
+        location_updated_at = None
         if delivery is not None:
             delivery_status = delivery.status
             distance_km = delivery.distance_km
@@ -58,11 +63,18 @@ class OrderSerializer(serializers.ModelSerializer):
                 profile = getattr(rider, 'rider_profile', None)
                 if profile is not None and profile.current_location:
                     rider_loc = profile.current_location
+                    location_updated_at = profile.last_location_updated_at
+            if rider_loc is not None and location_updated_at is None:
+                last_point = delivery.tracking_points.order_by('-recorded_at').first()
+                if last_point is not None:
+                    rider_loc = {'latitude': last_point.latitude, 'longitude': last_point.longitude}
+                    location_updated_at = last_point.recorded_at
             if rider_loc is None:
                 last_point = delivery.tracking_points.order_by('-recorded_at').first()
                 if last_point is not None:
                     rider_loc = {'latitude': last_point.latitude, 'longitude': last_point.longitude}
-        return delivery, rider_loc, delivery_status, distance_km
+                    location_updated_at = last_point.recorded_at
+        return delivery, rider_loc, delivery_status, distance_km, location_updated_at
 
     def get_restaurant_latitude(self, obj):
         return obj.restaurant.latitude
@@ -76,9 +88,19 @@ class OrderSerializer(serializers.ModelSerializer):
     def get_rider_longitude(self, obj):
         return self._delivery_ctx(obj)[1].get('longitude') if self._delivery_ctx(obj)[1] else None
 
+    def get_rider_location_updated_at(self, obj):
+        return self._delivery_ctx(obj)[4]
+
+    def get_rider_location_is_stale(self, obj):
+        return is_location_stale(self._delivery_ctx(obj)[4])
+
     def get_estimated_arrival(self, obj):
-        delivery, rider_loc, delivery_status, distance_km = self._delivery_ctx(obj)
-        if delivery is not None and delivery_status in ('PICKED_UP', 'ON_THE_WAY', 'ARRIVED'):
+        delivery, rider_loc, delivery_status, distance_km, updated_at = self._delivery_ctx(obj)
+        if (
+            delivery is not None
+            and delivery_status in ('PICKED_UP', 'ON_THE_WAY', 'ARRIVED')
+            and not is_location_stale(updated_at)
+        ):
             dropoff = delivery.dropoff_location or {}
             rider = rider_loc or {}
             if rider.get('latitude') is not None and (dropoff.get('latitude') is not None or dropoff.get('longitude') is not None):
@@ -102,7 +124,9 @@ class OrderSerializer(serializers.ModelSerializer):
         return None
 
     def get_distance_remaining(self, obj):
-        delivery, rider_loc, delivery_status, distance_km = self._delivery_ctx(obj)
+        delivery, rider_loc, delivery_status, distance_km, updated_at = self._delivery_ctx(obj)
+        if is_location_stale(updated_at):
+            return None
         dropoff = delivery.dropoff_location if delivery is not None else {}
         rider = rider_loc or {}
         if rider.get('latitude') is not None and dropoff:

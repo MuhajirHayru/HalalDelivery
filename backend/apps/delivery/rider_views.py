@@ -1,3 +1,4 @@
+import math
 from datetime import timedelta
 
 from django.utils import timezone
@@ -25,19 +26,57 @@ ACTIVE_DELIVERY_STATUSES = (
 )
 
 
+def _coordinate_pair(*candidates):
+    for candidate in candidates:
+        if not isinstance(candidate, dict):
+            continue
+        try:
+            latitude = float(candidate.get('latitude'))
+            longitude = float(candidate.get('longitude'))
+        except (TypeError, ValueError):
+            continue
+        if (
+            math.isfinite(latitude)
+            and math.isfinite(longitude)
+            and -90 <= latitude <= 90
+            and -180 <= longitude <= 180
+        ):
+            return {'latitude': latitude, 'longitude': longitude}
+    return {}
+
+
 def _delivery_requests_payload(deliveries):
     results = []
     for delivery in deliveries:
         order = delivery.order
         customer = order.customer
-        dropoff = delivery.dropoff_location or {}
+        dropoff = delivery.dropoff_location if isinstance(delivery.dropoff_location, dict) else {}
+        pickup = delivery.pickup_location if isinstance(delivery.pickup_location, dict) else {}
+        address = order.address
+        pickup_coordinates = _coordinate_pair(
+            pickup,
+            {
+                'latitude': order.restaurant.latitude,
+                'longitude': order.restaurant.longitude,
+            },
+        )
+        dropoff_coordinates = _coordinate_pair(
+            dropoff,
+            order.delivery_location,
+            {
+                'latitude': getattr(address, 'latitude', None),
+                'longitude': getattr(address, 'longitude', None),
+            },
+        )
+        pickup_address = ', '.join(
+            part for part in (order.restaurant.street, order.restaurant.city) if part
+        ) or pickup.get('address') or ''
         dropoff_address = (
             dropoff.get('address')
-            or getattr(order.address, 'address_text', '')
-            or getattr(order.address, 'full_address', '')
+            or getattr(address, 'address_text', '')
+            or getattr(address, 'street', '')
             or ''
         )
-        pickup = delivery.pickup_location or {}
         results.append({
             'id': delivery.id,
             'orderId': order.id,
@@ -45,16 +84,21 @@ def _delivery_requests_payload(deliveries):
             'order_type': order.order_type,
             'restaurant': {
                 'name': order.restaurant.name,
-                'address': order.restaurant.street or order.restaurant.city or '',
+                'address': pickup_address,
                 'phone': order.restaurant.phone or '',
+                **pickup_coordinates,
             },
             'customer': {
                 'name': customer.full_name or customer.email,
                 'address': dropoff_address,
                 'phone': str(customer.phone) if customer.phone else '',
+                **dropoff_coordinates,
             },
-            'pickup_location': pickup,
-            'dropoff_location': dropoff,
+            'pickup_location': {**pickup, **pickup_coordinates},
+            'dropoff_location': {**dropoff, **dropoff_coordinates},
+            'delivery_notes': order.delivery_notes or '',
+            'pickup_instructions': delivery.pickup_instructions or '',
+            'dropoff_instructions': delivery.dropoff_instructions or '',
             'distance': float(delivery.distance_km) if delivery.distance_km else None,
             'earnings': float(delivery.earned_amount),
             'tip': float(delivery.tip_amount),
@@ -83,6 +127,7 @@ def rider_me(request):
             'vehicle_type': profile.vehicle_type if profile else '',
             'license_number': profile.license_number if profile else '',
             'current_location': profile.current_location if profile else {},
+            'last_location_updated_at': profile.last_location_updated_at if profile else None,
             'rating_avg': float(profile.rating_avg) if profile else 0.0,
             'total_deliveries': profile.total_deliveries if profile else 0,
         })
@@ -109,6 +154,8 @@ def rider_me(request):
                             status=status.HTTP_400_BAD_REQUEST,
                         )
                     profile.is_available = False
+                    profile.current_location = {}
+                    profile.last_location_updated_at = None
                 profile.status = value
             elif field == 'is_available':
                 profile.is_available = bool(value)
@@ -118,6 +165,7 @@ def rider_me(request):
                         'latitude': value.get('latitude'),
                         'longitude': value.get('longitude'),
                     }
+                    profile.last_location_updated_at = timezone.now()
             else:
                 setattr(profile, field, value)
     profile.save()
@@ -297,13 +345,21 @@ def rider_location(request):
         longitude = float(longitude)
     except (TypeError, ValueError):
         return Response({'error': 'latitude and longitude are required'}, status=status.HTTP_400_BAD_REQUEST)
+    if (
+        not math.isfinite(latitude)
+        or not math.isfinite(longitude)
+        or not -90 <= latitude <= 90
+        or not -180 <= longitude <= 180
+    ):
+        return Response({'error': 'latitude or longitude is out of range'}, status=status.HTTP_400_BAD_REQUEST)
 
     profile = getattr(request.user, 'rider_profile', None)
     if profile is None:
         return Response({'error': 'Rider profile not found'}, status=status.HTTP_404_NOT_FOUND)
 
     profile.current_location = {'latitude': latitude, 'longitude': longitude}
-    profile.save(update_fields=['current_location'])
+    profile.last_location_updated_at = timezone.now()
+    profile.save(update_fields=['current_location', 'last_location_updated_at', 'updated_at'])
 
     active_delivery = Delivery.objects.filter(
         rider=request.user,
@@ -327,4 +383,7 @@ def rider_location(request):
             heading=request.data.get('heading'),
         )
 
-    return Response({'status': 'ok'})
+    return Response({
+        'status': 'ok',
+        'last_location_updated_at': profile.last_location_updated_at,
+    })

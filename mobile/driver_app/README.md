@@ -1,17 +1,33 @@
-# halal_driver
+# HalalDelivery Driver App
 
-A new Flutter project.
+The existing Flutter driver app provides delivery status updates, live GPS
+sharing, and in-app route guidance. Gebeta is the primary directions provider;
+the backend normalizes its Valhalla maneuvers and falls back to OSRM route steps
+when Gebeta is unavailable. The driver app never contains the Gebeta API key.
 
-## Getting Started
+## Location sharing
 
-This project is a starting point for a Flutter application.
+- Going online requires location permission and a fresh GPS fix. GPS fixes are
+  streamed and uploaded only while the driver is online.
+- The app shows GPS accuracy, the last server-confirmed update, and a stale
+  location warning. It does not refresh server timestamps by resending old GPS
+  coordinates.
+- Android background sharing is optional and requires explicit driver consent,
+  Android's “Allow all the time” location permission, and a persistent
+  foreground-service notification. Battery restrictions, force-stop, or Android
+  terminating the app can interrupt updates; background operation must be
+  verified on the target device and is not guaranteed.
+- iOS tracking remains foreground-only.
 
-A few resources to get you started if this is your first Flutter project:
+## Navigation
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+The active delivery screen routes to the restaurant until pickup is confirmed,
+then switches to the customer's delivery location and notes. It displays route
+distance/ETA, next-step guidance, voice prompts, and recalculates when the
+driver leaves the route. If coordinates or turn instructions are unavailable,
+the app warns the driver and offers external Maps navigation when an address is
+available.
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Run the app tests with `flutter test` from this directory. Android build and
+background-location behavior require an Android SDK and a real device for
+verification.

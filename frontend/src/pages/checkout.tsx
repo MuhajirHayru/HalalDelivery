@@ -12,6 +12,7 @@ import { Label } from '@/components/ui/label'
 import { useCartStore } from '@/store/cart-store'
 import { usePlatformConfig } from '@/hooks/use-platform-config'
 import { api } from '@/lib/axios'
+import { reverseGeocode } from '@/lib/maps-api'
 import { useToast } from '@/components/ui/toast'
 import { useTranslation } from 'react-i18next'
 import { MapPin, CreditCard, Wallet, Truck, Smartphone, Navigation } from 'lucide-react'
@@ -56,11 +57,8 @@ function CheckoutPage() {
         setNewAddressMode(true)
         setValue('addressId', 'new')
         try {
-          const res = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&addressdetails=1`
-          )
-          const data = await res.json()
-          const addr = data.display_name || `${lat}, ${lng}`
+          const results = await reverseGeocode(lat, lng)
+          const addr = results[0]?.display_name || `${lat}, ${lng}`
           setNewAddressText(addr)
         } catch {
           setNewAddressText(`${lat}, ${lng}`)

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, useCallback } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
+import { MAP_TILE_ATTRIBUTION, MAP_TILE_MAX_ZOOM, MAP_TILE_URL } from '@/lib/map-config'
+import { geocode, reverseGeocode } from '@/lib/maps-api'
 
 interface LocationPickerProps {
   latitude: string
@@ -10,8 +12,8 @@ interface LocationPickerProps {
 
 interface SearchResult {
   display_name: string
-  lat: string
-  lon: string
+  lat: number
+  lng: number
 }
 
 function LocationPicker({ latitude, longitude, onLocationChange }: LocationPickerProps) {
@@ -38,11 +40,8 @@ function LocationPicker({ latitude, longitude, onLocationChange }: LocationPicke
 
     let address = `${latStr}, ${lngStr}`
     try {
-      const res = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lng}&format=json&addressdetails=1`
-      )
-      const data = await res.json()
-      if (data.display_name) address = data.display_name
+      const results = await reverseGeocode(lat, lng)
+      if (results[0]?.display_name) address = results[0].display_name
     } catch { /* reverse geocoding is best-effort */ }
 
     onLocationChange(latStr, lngStr, address)
@@ -60,9 +59,9 @@ function LocationPicker({ latitude, longitude, onLocationChange }: LocationPicke
       zoomControl: true,
     })
 
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap contributors',
-      maxZoom: 19,
+    L.tileLayer(MAP_TILE_URL, {
+      attribution: MAP_TILE_ATTRIBUTION,
+      maxZoom: MAP_TILE_MAX_ZOOM,
     }).addTo(map)
 
     if (latitude && longitude) {
@@ -99,11 +98,12 @@ function LocationPicker({ latitude, longitude, onLocationChange }: LocationPicke
     setSearching(true)
     searchTimeoutRef.current = setTimeout(async () => {
       try {
-        const res = await fetch(
-          `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=5&countrycodes=ET`
-        )
-        const data = await res.json()
-        setSearchResults(data)
+        const results = await geocode(query, { limit: 5, country: 'et' })
+        setSearchResults(results.map((r) => ({
+          display_name: r.display_name || r.name,
+          lat: r.lat,
+          lng: r.lng,
+        })))
         setShowResults(true)
       } catch {
         setSearchResults([])
@@ -115,8 +115,8 @@ function LocationPicker({ latitude, longitude, onLocationChange }: LocationPicke
   const selectResult = async (result: SearchResult) => {
     setSearchQuery(result.display_name)
     setShowResults(false)
-    const lat = parseFloat(result.lat)
-    const lng = parseFloat(result.lon)
+    const lat = Number(result.lat)
+    const lng = Number(result.lng)
     await updateLocation(lat, lng)
   }
 

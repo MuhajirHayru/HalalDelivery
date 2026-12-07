@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/config/app_config.dart';
 import '../../core/models/order.dart';
 import '../../core/repositories_providers.dart';
 import '../../theme/app_theme.dart';
@@ -20,9 +21,11 @@ class TrackingPage extends ConsumerStatefulWidget {
 }
 
 class _TrackingPageState extends ConsumerState<TrackingPage> {
+  final MapController _mapController = MapController();
   Timer? _timer;
   OrderTracking? _tracking;
   bool _loading = true;
+  bool _mapReady = false;
   String? _error;
 
   @override
@@ -42,7 +45,10 @@ class _TrackingPageState extends ConsumerState<TrackingPage> {
     if (quiet) {
       try {
         final tracking = await ref.read(ordersRepositoryProvider).tracking(widget.orderId);
-        if (mounted) setState(() => _tracking = tracking);
+        if (mounted) {
+          setState(() => _tracking = tracking);
+          _centerOnRider(tracking);
+        }
       } catch (_) {
         // Keep showing the last known state.
       }
@@ -59,6 +65,7 @@ class _TrackingPageState extends ConsumerState<TrackingPage> {
           _tracking = tracking;
           _loading = false;
         });
+        _centerOnRider(tracking);
       }
     } catch (e) {
       if (mounted) {
@@ -67,6 +74,18 @@ class _TrackingPageState extends ConsumerState<TrackingPage> {
           _error = '$e';
         });
       }
+    }
+  }
+
+  void _centerOnRider(OrderTracking tracking) {
+    if (_mapReady &&
+        !tracking.riderLocationIsStale &&
+        tracking.riderLatitude != null &&
+        tracking.riderLongitude != null) {
+      _mapController.move(
+        LatLng(tracking.riderLatitude!, tracking.riderLongitude!),
+        14,
+      );
     }
   }
 
@@ -83,10 +102,11 @@ class _TrackingPageState extends ConsumerState<TrackingPage> {
   }
 
   Widget _build(BuildContext context, OrderTracking tracking) {
-    final rider = LatLng(
-      tracking.riderLatitude ?? tracking.restaurantLatitude ?? 9.024,
-      tracking.riderLongitude ?? tracking.restaurantLongitude ?? 38.746,
-    );
+    final rider = !tracking.riderLocationIsStale &&
+            tracking.riderLatitude != null &&
+            tracking.riderLongitude != null
+        ? LatLng(tracking.riderLatitude!, tracking.riderLongitude!)
+        : null;
     final restaurant = LatLng(
       tracking.restaurantLatitude ?? 9.024,
       tracking.restaurantLongitude ?? 38.746,
@@ -100,7 +120,10 @@ class _TrackingPageState extends ConsumerState<TrackingPage> {
         height: 36,
         child: const Icon(Icons.storefront, color: Color(0xFF2E5E9E), size: 32),
       ),
-      if (tracking.orderStatus == OrderStatus.onTheWay || tracking.orderStatus == OrderStatus.assigned || tracking.orderStatus == OrderStatus.pickedUp)
+      if ((tracking.orderStatus == OrderStatus.onTheWay ||
+              tracking.orderStatus == OrderStatus.assigned ||
+              tracking.orderStatus == OrderStatus.pickedUp) &&
+          rider != null)
         Marker(
           point: rider,
           width: 40,
@@ -113,25 +136,37 @@ class _TrackingPageState extends ConsumerState<TrackingPage> {
 
     return Column(
       children: [
-        _StatusBanner(status: tracking.orderStatus),
+        _StatusBanner(status: tracking.deliveryStatus ?? tracking.orderStatus),
         Expanded(
           child: FlutterMap(
             options: MapOptions(
-              initialCenter: rider,
+              initialCenter: rider ?? restaurant,
               initialZoom: 14,
+              onMapReady: () {
+                _mapReady = true;
+                _centerOnRider(tracking);
+              },
               interactionOptions: const InteractionOptions(flags: InteractiveFlag.all & ~InteractiveFlag.rotate),
             ),
+            mapController: _mapController,
             children: [
               TileLayer(
-                urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                userAgentPackageName: 'com.example.halaldelivery',
+                urlTemplate: AppConfig.mapTileUrl,
+                maxZoom: 18,
+              ),
+              const RichAttributionWidget(
+                attributions: [TextSourceAttribution('Gebeta Maps')],
               ),
               MarkerLayer(markers: markers),
-              if (tracking.points.isNotEmpty)
+              if (!tracking.riderLocationIsStale &&
+                  (tracking.route.isNotEmpty || tracking.points.isNotEmpty))
                 PolylineLayer(
                   polylines: [
                     Polyline(
-                      points: [for (final p in tracking.points) LatLng(p.latitude, p.longitude)],
+                      points: [
+                        for (final p in tracking.route.isNotEmpty ? tracking.route : tracking.points)
+                          LatLng(p.latitude, p.longitude),
+                      ],
                       strokeWidth: 4,
                       color: AppTheme.brandGreen,
                     ),
@@ -146,8 +181,9 @@ class _TrackingPageState extends ConsumerState<TrackingPage> {
   }
 
   LatLng? _destinationPoint(OrderTracking tracking) {
-    final loc = tracking.orderStatus == OrderStatus.onTheWay ? tracking.points.lastOrNull : null;
-    if (loc != null) return LatLng(loc.latitude, loc.longitude);
+    if (tracking.dropoffLatitude != null && tracking.dropoffLongitude != null) {
+      return LatLng(tracking.dropoffLatitude!, tracking.dropoffLongitude!);
+    }
     return null;
   }
 }
@@ -167,7 +203,10 @@ class _StatusBanner extends StatelessWidget {
         children: [
           const Text('ORDER STATUS', style: TextStyle(color: AppTheme.brandGreen, fontSize: 11, fontWeight: FontWeight.w800, letterSpacing: 1)),
           const SizedBox(height: 2),
-          Text(OrderStatus.label(status), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+          Text(
+            DeliveryStatus.label(status) == status ? OrderStatus.label(status) : DeliveryStatus.label(status),
+            style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800),
+          ),
         ],
       ),
     );
@@ -204,6 +243,28 @@ class _BottomCard extends StatelessWidget {
                     if (tracking.distanceRemaining != null && tracking.distanceRemaining!.isNotEmpty)
                       Text('${tracking.distanceRemaining} away', style: const TextStyle(color: Colors.grey, fontSize: 12)),
                   ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Icon(
+                tracking.riderLocationIsStale ? Icons.location_off : Icons.location_on,
+                size: 16,
+                color: tracking.riderLocationIsStale ? Colors.orange : AppTheme.brandGreen,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  tracking.riderLocationIsStale
+                      ? 'Location not updated${tracking.riderLocationUpdatedAt != null ? ' · Last update ${DateFormat('MMM d, h:mm a').format(tracking.riderLocationUpdatedAt!.toLocal())}' : ''}'
+                      : 'Last updated ${tracking.riderLocationUpdatedAt != null ? DateFormat('MMM d, h:mm a').format(tracking.riderLocationUpdatedAt!.toLocal()) : 'recently'}',
+                  style: TextStyle(
+                    color: tracking.riderLocationIsStale ? Colors.orange.shade800 : Colors.grey,
+                    fontSize: 12,
+                  ),
                 ),
               ),
             ],

@@ -67,6 +67,10 @@ interface UserData {
   status: string
   is_verified: boolean
   created_at: string
+  rider_status?: string
+  current_location?: { latitude: number; longitude: number }
+  last_location_updated_at?: string | null
+  location_is_stale?: boolean
 }
 
 interface RestaurantData {
@@ -146,9 +150,10 @@ function AdminDashboardPage() {
   const { data: riders, isLoading: ridersLoading } = useQuery({
     queryKey: ['admin-riders'],
     queryFn: async () => {
-      const response = await api.get('/accounts/admin/users/?role=DELIVERY_RIDER')
-      return response.data.results || response.data as UserData[]
+      const response = await api.get('/accounts/admin/users/riders/')
+      return response.data as UserData[]
     },
+    refetchInterval: 5000,
   })
 
   const suspendUser = useMutation({
@@ -692,6 +697,18 @@ function AdminDashboardPage() {
                             {rider.is_verified && <Badge className="text-xs bg-blue-100 text-blue-700">Verified</Badge>}
                           </div>
                           <p className="text-sm text-muted-foreground">{rider.email}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {rider.rider_status === 'online' || rider.rider_status === 'on_delivery'
+                              ? rider.location_is_stale || rider.current_location?.latitude == null || rider.current_location?.longitude == null
+                                ? 'Location not updated'
+                                : `Live location: ${rider.current_location.latitude.toFixed(5)}, ${rider.current_location.longitude.toFixed(5)}`
+                              : `Location unavailable (${rider.rider_status || 'offline'})`}
+                          </p>
+                          {rider.last_location_updated_at && (
+                            <p className="text-xs text-muted-foreground">
+                              Last updated {new Date(rider.last_location_updated_at).toLocaleString()}
+                            </p>
+                          )}
                           <p className="text-xs text-muted-foreground">{timeAgo(rider.created_at)}</p>
                         </div>
                         <div className="flex gap-1">

@@ -257,32 +257,58 @@ class TrackingPoint {
 class OrderTracking {
   const OrderTracking({
     required this.orderStatus,
+    this.deliveryStatus,
     this.points = const [],
     this.riderLatitude,
     this.riderLongitude,
+    this.riderLocationUpdatedAt,
+    this.riderLocationIsStale = true,
     this.restaurantLatitude,
     this.restaurantLongitude,
+    this.dropoffLatitude,
+    this.dropoffLongitude,
+    this.route = const [],
     this.estimatedArrival,
     this.distanceRemaining,
   });
 
   final String orderStatus;
+  final String? deliveryStatus;
   final List<TrackingPoint> points;
   final double? riderLatitude;
   final double? riderLongitude;
+  final DateTime? riderLocationUpdatedAt;
+  final bool riderLocationIsStale;
   final double? restaurantLatitude;
   final double? restaurantLongitude;
+  final double? dropoffLatitude;
+  final double? dropoffLongitude;
+  final List<TrackingPoint> route;
   final DateTime? estimatedArrival;
   final String? distanceRemaining;
 
   factory OrderTracking.fromJson(Map<String, dynamic> json) {
     return OrderTracking(
       orderStatus: (json['status'] as String?) ?? OrderStatus.pending,
+      deliveryStatus: json['delivery_status'] as String?,
       points: asListOfMaps(json['tracking']).map(TrackingPoint.fromJson).toList(),
       riderLatitude: (json['rider_latitude'] as num?)?.toDouble(),
       riderLongitude: (json['rider_longitude'] as num?)?.toDouble(),
+      riderLocationUpdatedAt: DateTime.tryParse((json['rider_location_updated_at'] as String?) ?? ''),
+      riderLocationIsStale: json['rider_location_is_stale'] as bool? ?? true,
       restaurantLatitude: (json['restaurant_latitude'] as num?)?.toDouble(),
       restaurantLongitude: (json['restaurant_longitude'] as num?)?.toDouble(),
+      dropoffLatitude: (json['dropoff_latitude'] as num?)?.toDouble(),
+      dropoffLongitude: (json['dropoff_longitude'] as num?)?.toDouble(),
+      route: (json['route'] as List?)
+              ?.whereType<List>()
+              .where((point) => point.length >= 2)
+              .map((point) => TrackingPoint(
+                    latitude: toDouble(point[0]),
+                    longitude: toDouble(point[1]),
+                  ))
+              .toList() ??
+          const [],
       estimatedArrival: DateTime.tryParse((json['estimated_arrival'] as String?) ?? ''),
       distanceRemaining: json['distance_remaining'] as String?,
     );

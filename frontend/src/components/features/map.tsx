@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
+import { MAP_TILE_ATTRIBUTION, MAP_TILE_MAX_ZOOM, MAP_TILE_URL } from '@/lib/map-config'
 
 function MapView({ center, zoom = 13 }: { center: [number, number]; zoom?: number }) {
   const mapCenter = center
@@ -32,8 +33,9 @@ function MapView({ center, zoom = 13 }: { center: [number, number]; zoom?: numbe
         scrollWheelZoom={false}
       >
         <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+          attribution={MAP_TILE_ATTRIBUTION}
+          url={MAP_TILE_URL}
+          maxZoom={MAP_TILE_MAX_ZOOM}
         />
         <LocationMarker />
       </MapContainer>

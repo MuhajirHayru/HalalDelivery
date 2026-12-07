@@ -389,6 +389,18 @@ CHAPA_PAYMENT_EMAIL = config('CHAPA_PAYMENT_EMAIL', default='payments@halal.com'
 # Maps
 GOOGLE_MAPS_API_KEY = config('GOOGLE_MAPS_API_KEY', default='')
 
+# Gebeta Maps (Ethiopia-focused maps, geocoding and routing)
+GEBETA_MAPS_API_KEY = config('GEBETA_MAPS_API_KEY', default='')
+GEBETA_MAPS_BASE_URL = config('GEBETA_MAPS_BASE_URL', default='https://mapapi.gebeta.app')
+GEBETA_TILES_BASE_URL = config('GEBETA_TILES_BASE_URL', default='https://tiles.gebeta.app')
+GEBETA_TILE_STYLE = config('GEBETA_TILE_STYLE', default='raster')
+GEBETA_MAPS_TIMEOUT = config('GEBETA_MAPS_TIMEOUT', default=8, cast=int)
+# When no Gebeta key is configured the tile proxy falls back to this raster source.
+MAP_TILE_FALLBACK_URL = config(
+    'MAP_TILE_FALLBACK_URL',
+    default='https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+)
+
 # GeoIP
 GEOIP_PATH = BASE_DIR / 'geoip'
 
@@ -407,8 +419,16 @@ CSP_DEFAULT_SRC = ("'self'",)
 CSP_STYLE_SRC = ("'self'", "'unsafe-inline'", 'fonts.googleapis.com', 'cdn.jsdelivr.net')
 CSP_SCRIPT_SRC = ("'self'", "'unsafe-inline'", "'unsafe-eval'", 'maps.googleapis.com')
 CSP_FONT_SRC = ("'self'", 'fonts.gstatic.com', 'cdn.jsdelivr.net')
-CSP_IMG_SRC = ("'self'", 'data:', '*.cloudinary.com', '*.s3.amazonaws.com', 'maps.googleapis.com')
-CSP_CONNECT_SRC = ("'self'", 'wss:', 'ws:', 'api.chapa.co')
+CSP_IMG_SRC = (
+    "'self'",
+    'data:',
+    'blob:',
+    '*.cloudinary.com',
+    '*.s3.amazonaws.com',
+    'maps.googleapis.com',
+    'tiles.gebeta.app',
+)
+CSP_CONNECT_SRC = ("'self'", 'wss:', 'ws:', 'api.chapa.co', 'mapapi.gebeta.app', 'tiles.gebeta.app')
 CSP_FRAME_SRC = ("'self'", 'js.stripe.com', 'www.paypal.com', 'checkout.chapa.co')
 CSP_WORKER_SRC = ("'self'", 'blob:')
 

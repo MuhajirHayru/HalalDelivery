@@ -33,6 +33,8 @@ class AppConfig {
     return '$apiBaseUrl/api/v1$normalized';
   }
 
+  static String get mapTileUrl => apiUrl('/locations/tiles/{z}/{x}/{y}.png');
+
   /// WebSocket URL for the authenticated notification channel.
   static String notificationSocketUrl({required String accessToken}) {
     final host = apiBaseUrl.replaceFirst('http://', '').replaceFirst('https://', '');

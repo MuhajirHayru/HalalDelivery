@@ -344,8 +344,11 @@ export default function SuperAdminDashboard() {
         vehicle_type: string; license_number: string; rider_status: string;
         is_available: boolean; total_deliveries: number;
         rating_avg: number; rating_count: number;
+        current_location: { latitude: number; longitude: number };
+        last_location_updated_at: string | null; location_is_stale: boolean;
       }>
     },
+    refetchInterval: 5000,
   })
 
   // -------------------------------------------------------------------------
@@ -1060,6 +1063,18 @@ export default function SuperAdminDashboard() {
                           </div>
                           <p className="text-sm text-muted-foreground truncate">{r.email}</p>
                           {r.phone && <p className="text-xs text-muted-foreground">{r.phone}</p>}
+                          <p className="text-xs text-muted-foreground">
+                            {r.rider_status === 'online' || r.rider_status === 'on_delivery'
+                              ? r.location_is_stale || r.current_location?.latitude == null || r.current_location?.longitude == null
+                                ? 'Location not updated'
+                                : `Live location: ${r.current_location.latitude.toFixed(5)}, ${r.current_location.longitude.toFixed(5)}`
+                              : `Location unavailable (${r.rider_status || 'offline'})`}
+                          </p>
+                          {r.last_location_updated_at && (
+                            <p className="text-xs text-muted-foreground">
+                              Last updated {new Date(r.last_location_updated_at).toLocaleString()}
+                            </p>
+                          )}
                           <div className="flex items-center gap-4 mt-1">
                             {r.vehicle_type && <p className="text-xs text-muted-foreground">Vehicle: {r.vehicle_type}</p>}
                             {r.license_number && <p className="text-xs text-muted-foreground">License: {r.license_number}</p>}

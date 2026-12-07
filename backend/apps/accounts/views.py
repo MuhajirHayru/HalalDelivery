@@ -13,6 +13,7 @@ from .serializers import (
     ChangePasswordSerializer, AdminUserCreateSerializer,
 )
 from .permissions import IsSuperAdmin, IsAdminOrSuperAdmin
+from .location import is_location_stale
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +108,8 @@ class AdminUserViewSet(viewsets.ModelViewSet):
     serializer_class = UserSerializer
 
     def get_permissions(self):
+        if self.action in ('list', 'riders'):
+            return [IsAdminOrSuperAdmin()]
         if self.action == 'create_admin':
             return [IsSuperAdmin()]
         return [IsAdminOrSuperAdmin()]
@@ -269,6 +272,15 @@ class AdminUserViewSet(viewsets.ModelViewSet):
                 'license_number': getattr(profile, 'license_number', '') or '',
                 'rider_status': getattr(profile, 'status', 'offline') or 'offline',
                 'is_available': getattr(profile, 'is_available', False) or False,
+                'current_location': (
+                    getattr(profile, 'current_location', {}) or {}
+                    if getattr(profile, 'status', 'offline') in ('online', 'on_delivery')
+                    else {}
+                ),
+                'last_location_updated_at': getattr(profile, 'last_location_updated_at', None),
+                'location_is_stale': is_location_stale(
+                    getattr(profile, 'last_location_updated_at', None)
+                ),
                 'total_deliveries': getattr(profile, 'total_deliveries', 0) or 0,
                 'rating_avg': float(getattr(profile, 'rating_avg', 0) or 0),
                 'rating_count': getattr(profile, 'rating_count', 0) or 0,

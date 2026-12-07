@@ -5,14 +5,17 @@ Client-supplied unit_price / total_price must be ignored and recomputed
 server-side from the menu catalog (effective price, size, addons).
 """
 from decimal import Decimal
+from unittest.mock import patch
 from django.test import TestCase
+from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from ..accounts.models import User
+from ..accounts.models import User, RiderProfile
 from ..restaurants.models import Restaurant
 from ..menu.models import MenuCategory, Food, Size, Addon
-from .models import Order
+from ..delivery.models import Delivery, DeliveryStatus
+from .models import Order, OrderStatus
 
 
 def bearer(user):
@@ -163,3 +166,68 @@ class OrderPriceIntegrityTestCase(TestCase):
             format='json',
         )
         self.assertEqual(resp.status_code, 401)
+
+    @patch('apps.orders.views.maps.directions')
+    def test_customer_tracking_returns_rider_route_and_dropoff(self, directions):
+        rider = User.objects.create_user(email='rider@test.com', role='DELIVERY_RIDER', password='testpass123')
+        profile = RiderProfile.objects.create(
+            user=rider,
+            status='on_delivery',
+            current_location={'latitude': 9.01, 'longitude': 38.74},
+            last_location_updated_at=timezone.now(),
+        )
+        order = Order.objects.create(
+            customer=self.customer,
+            restaurant=self.restaurant,
+            order_type='DELIVERY',
+            status=OrderStatus.ON_THE_WAY,
+            delivery_location={'latitude': 8.98, 'longitude': 38.75},
+        )
+        Delivery.objects.create(
+            order=order,
+            rider=profile.user,
+            status=DeliveryStatus.ON_THE_WAY,
+            dropoff_location={'latitude': 8.98, 'longitude': 38.75},
+        )
+        directions.return_value = {'coordinates': [[9.01, 38.74], [8.98, 38.75]]}
+
+        response = self.client.get(f'/api/v1/orders/{order.id}/tracking/', **bearer(self.customer))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['rider_latitude'], 9.01)
+        self.assertEqual(response.data['delivery_status'], DeliveryStatus.ON_THE_WAY)
+        self.assertFalse(response.data['rider_location_is_stale'])
+        self.assertIsNotNone(response.data['rider_location_updated_at'])
+        self.assertEqual(response.data['dropoff_latitude'], 8.98)
+        self.assertEqual(response.data['route'], [[9.01, 38.74], [8.98, 38.75]])
+        directions.assert_called_once_with('9.01,38.74', '8.98,38.75')
+
+    @patch('apps.orders.views.maps.directions')
+    def test_customer_tracking_marks_old_location_stale_and_skips_route(self, directions):
+        rider = User.objects.create_user(email='stale-rider@test.com', role='DELIVERY_RIDER', password='testpass123')
+        profile = RiderProfile.objects.create(
+            user=rider,
+            status='on_delivery',
+            current_location={'latitude': 9.01, 'longitude': 38.74},
+            last_location_updated_at=timezone.now() - timezone.timedelta(minutes=2),
+        )
+        order = Order.objects.create(
+            customer=self.customer,
+            restaurant=self.restaurant,
+            order_type='DELIVERY',
+            status=OrderStatus.ON_THE_WAY,
+            delivery_location={'latitude': 8.98, 'longitude': 38.75},
+        )
+        Delivery.objects.create(
+            order=order,
+            rider=profile.user,
+            status=DeliveryStatus.ON_THE_WAY,
+            dropoff_location={'latitude': 8.98, 'longitude': 38.75},
+        )
+
+        response = self.client.get(f'/api/v1/orders/{order.id}/tracking/', **bearer(self.customer))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.data['rider_location_is_stale'])
+        self.assertEqual(response.data['route'], [])
+        directions.assert_not_called()

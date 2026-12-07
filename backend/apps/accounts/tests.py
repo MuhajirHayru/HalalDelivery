@@ -7,10 +7,12 @@ that data is scoped to the acting tenant (restaurant / user).
 """
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .models import User, RiderProfile
+from .location import is_location_stale
 from ..restaurants.models import Restaurant
 
 
@@ -21,6 +23,13 @@ def bearer(user):
 def make_user(email, role, password='testpass123'):
     user = User.objects.create_user(email=email, role=role, password=password)
     return user
+
+
+class RiderLocationFreshnessTestCase(TestCase):
+    def test_location_becomes_stale_after_one_minute(self):
+        self.assertFalse(is_location_stale(timezone.now()))
+        self.assertTrue(is_location_stale(timezone.now() - timezone.timedelta(seconds=61)))
+        self.assertTrue(is_location_stale(None))
 
 
 class PermissionMatrixTestCase(TestCase):
@@ -66,6 +75,36 @@ class PermissionMatrixTestCase(TestCase):
     def test_admin_can_list_users(self):
         resp = self._get(self.admin, reverse('user-list'))
         self.assertEqual(resp.status_code, 200)
+
+    def test_admin_rider_list_exposes_live_location_only_while_online(self):
+        profile = self.rider.rider_profile
+        profile.status = 'online'
+        profile.current_location = {'latitude': 9.01, 'longitude': 38.74}
+        profile.last_location_updated_at = timezone.now()
+        profile.save()
+
+        online = self._get(self.admin, '/api/v1/accounts/admin/users/riders/')
+        self.assertEqual(online.status_code, 200)
+        rider = next(item for item in online.data if item['id'] == self.rider.id)
+        self.assertEqual(rider['current_location'], {'latitude': 9.01, 'longitude': 38.74})
+        self.assertFalse(rider['location_is_stale'])
+        self.assertEqual(rider['last_location_updated_at'], profile.last_location_updated_at)
+
+        profile.last_location_updated_at = timezone.now() - timezone.timedelta(minutes=2)
+        profile.save(update_fields=['last_location_updated_at'])
+        stale = self._get(self.admin, '/api/v1/accounts/admin/users/riders/')
+        rider = next(item for item in stale.data if item['id'] == self.rider.id)
+        self.assertTrue(rider['location_is_stale'])
+
+        profile.status = 'offline'
+        profile.save()
+        offline = self._get(self.admin, '/api/v1/accounts/admin/users/riders/')
+        rider = next(item for item in offline.data if item['id'] == self.rider.id)
+        self.assertEqual(rider['current_location'], {})
+
+    def test_non_admin_cannot_list_rider_locations(self):
+        resp = self._get(self.customer, '/api/v1/accounts/admin/users/riders/')
+        self.assertEqual(resp.status_code, 403)
 
     def test_customer_cannot_list_all_users(self):
         resp = self._get(self.customer, reverse('user-list'))
