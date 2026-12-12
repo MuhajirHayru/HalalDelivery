@@ -5,6 +5,12 @@ Verifies that customers, restaurant owners, restaurant staff, delivery riders,
 support agents, and admins can only reach the endpoints their role allows, and
 that data is scoped to the acting tenant (restaurant / user).
 """
+import os
+import secrets
+from io import StringIO
+from unittest.mock import patch
+
+from django.core.management import CommandError, call_command
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -20,7 +26,9 @@ def bearer(user):
     return {'HTTP_AUTHORIZATION': f'Bearer {RefreshToken.for_user(user).access_token}'}
 
 
-def make_user(email, role, password='testpass123'):
+def make_user(email, role, password=None):
+    if password is None:
+        password = secrets.token_urlsafe(32)
     user = User.objects.create_user(email=email, role=role, password=password)
     return user
 
@@ -217,3 +225,65 @@ class PermissionMatrixTestCase(TestCase):
     def test_unauthenticated_requests_rejected(self):
         resp = self.client.get('/api/v1/orders/')
         self.assertEqual(resp.status_code, 401)
+
+
+class CreateProductionAdminCommandTestCase(TestCase):
+    username = 'muhajiradmin'
+    email = 'mujje@gmail.com'
+
+    def setUp(self):
+        self.password = secrets.token_urlsafe(32)
+
+    def _environment(self, **overrides):
+        values = {
+            'DJANGO_SUPERUSER_USERNAME': self.username,
+            'DJANGO_SUPERUSER_EMAIL': self.email,
+            'DJANGO_SUPERUSER_PASSWORD': self.password,
+        }
+        values.update(overrides)
+        return patch.dict(os.environ, values)
+
+    def test_requires_all_environment_values(self):
+        with self._environment(DJANGO_SUPERUSER_PASSWORD=''):
+            with self.assertRaisesMessage(
+                CommandError, 'DJANGO_SUPERUSER_PASSWORD'
+            ):
+                call_command('create_production_admin')
+        self.assertFalse(User.objects.exists())
+
+    def test_creates_superuser_and_repeat_does_not_change_password(self):
+        output = StringIO()
+        with self._environment():
+            call_command('create_production_admin', stdout=output)
+            user = User.objects.get(username=self.username, email=self.email)
+            original_password_hash = user.password
+            self.assertTrue(user.check_password(self.password))
+            self.assertTrue(user.is_staff)
+            self.assertTrue(user.is_superuser)
+            self.assertEqual(user.role, 'SUPER_ADMIN')
+            self.assertNotIn(self.password, output.getvalue())
+
+            output = StringIO()
+            call_command('create_production_admin', stdout=output)
+            user.refresh_from_db()
+
+        self.assertEqual(User.objects.count(), 1)
+        self.assertEqual(user.password, original_password_hash)
+        self.assertIn('no changes made', output.getvalue())
+
+    def test_existing_username_conflict_is_not_modified(self):
+        existing_password = secrets.token_urlsafe(32)
+        existing = User.objects.create_user(
+            email='existing@example.com',
+            username=self.username,
+            password=existing_password,
+        )
+        original_password_hash = existing.password
+
+        with self._environment():
+            with self.assertRaisesMessage(CommandError, 'no changes were made'):
+                call_command('create_production_admin')
+
+        existing.refresh_from_db()
+        self.assertEqual(existing.password, original_password_hash)
+        self.assertEqual(User.objects.count(), 1)
