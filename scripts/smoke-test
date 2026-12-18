@@ -1,0 +1,273 @@
+#!/usr/bin/env python3
+"""End-to-end smoke test over HTTP: register -> approve -> order -> driver accepts -> route appears.
+
+It makes the same requests as the customer app, the driver app and the super
+admin panel, so run it against the address the phones will use:
+
+    scripts/smoke-test                               # http://127.0.0.1:8000
+    scripts/smoke-test --base http://172.16.71.84:8000
+
+Needs the backend running and the TEST accounts from
+`python manage.py seed_test_accounts`. The customer/driver positions are
+simulated (about 1.5 km apart around the sample restaurant); no phone is needed.
+The throwaway customer it registers is deleted again at the end.
+"""
+import argparse
+import json
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+RESTAURANT_SLUG = 'sample-halal-kitchen'
+SMOKE_PASSWORD = 'Test@123456'
+DEFAULTS = {
+    'admin': ('superadmin@sample.com', 'Test@123456'),
+    'customer': ('customer@sample.com', 'Test@123456'),
+    'driver': ('rider@sample.com', 'Test@123456'),
+}
+
+
+class Api:
+    def __init__(self, base):
+        self.base = base.rstrip('/')
+        self.token = None
+
+    def call(self, method, path, body=None):
+        headers = {'Accept': 'application/json'}
+        data = None
+        if self.token:
+            headers['Authorization'] = 'Bearer %s' % self.token
+        if body is not None:
+            data = json.dumps(body).encode('utf-8')
+            headers['Content-Type'] = 'application/json'
+        request = urllib.request.Request(self.base + path, data=data, headers=headers, method=method)
+        try:
+            with urllib.request.urlopen(request, timeout=40) as response:
+                raw, status = response.read(), response.status
+        except urllib.error.HTTPError as error:
+            raw, status = error.read(), error.code
+        try:
+            parsed = json.loads(raw.decode('utf-8'))
+        except ValueError:
+            parsed = {'raw': raw[:120].decode('utf-8', 'replace')}
+        return status, parsed
+
+
+def error_text(data):
+    if isinstance(data, dict) and isinstance(data.get('error'), dict):
+        return str(data['error'].get('message') or data['error'])
+    return str(data)[:160]
+
+
+def as_list(data):
+    if isinstance(data, dict):
+        return data.get('results') or data.get('foods') or []
+    return data or []
+
+
+class Report:
+    def __init__(self):
+        self.failed = 0
+        self.passed = 0
+
+    def check(self, name, ok, summary):
+        print('[%s] %s\n         %s' % ('PASS' if ok else 'FAIL', name, summary))
+        if ok:
+            self.passed += 1
+        else:
+            self.failed += 1
+        return ok
+
+    def login(self, api, who, label=None):
+        status, data = api.call('POST', '/api/v1/accounts/login/', {
+            'email': DEFAULTS[who][0], 'password': DEFAULTS[who][1],
+        })
+        api.token = data.get('access') if isinstance(data, dict) else None
+        return self.check('%s logs in (%s)' % (label or who, DEFAULTS[who][0]), status == 200 and bool(api.token),
+                          'HTTP %s %s' % (status, '' if api.token else error_text(data)))
+
+
+def route(api, origin, destination):
+    return api.call('GET', '/api/v1/locations/directions/?' + urllib.parse.urlencode({
+        'origin': '%.6f,%.6f' % origin, 'destination': '%.6f,%.6f' % destination,
+    }))
+
+
+def route_summary(status, data):
+    return 'HTTP %s, source=%s, %.0f m, %.0f min, %s points, %s turn instructions' % (
+        status, data.get('source'), data.get('distance_meters') or 0, (data.get('duration_seconds') or 0) / 60,
+        len(data.get('coordinates') or []), len(data.get('instructions') or []))
+
+
+def order_flow(report, customer, driver):
+    status, data = customer.call('GET', '/api/v1/restaurants/')
+    restaurant = next((r for r in as_list(data) if r.get('slug') == RESTAURANT_SLUG), (as_list(data) or [None])[0])
+    report.check('8. customer finds the sample restaurant', status == 200 and restaurant is not None,
+                 'HTTP %s, "%s" (id=%s) at %s, %s' % (status, (restaurant or {}).get('name'),
+                                                      (restaurant or {}).get('id'), (restaurant or {}).get('latitude'),
+                                                      (restaurant or {}).get('longitude')))
+    if not restaurant:
+        return
+    r_lat, r_lng = restaurant['latitude'], restaurant['longitude']
+
+    status, data = customer.call('GET', '/api/v1/restaurants/%s/menu/' % restaurant['id'])
+    foods = [f for f in as_list(data) if f.get('status', 'AVAILABLE') == 'AVAILABLE']
+    report.check('9. restaurant has menu items', status == 200 and bool(foods),
+                 'HTTP %s, %s available item(s), ordering "%s"' % (status, len(foods), (foods or [{}])[0].get('name')))
+    if not foods:
+        return
+    food = foods[0]
+
+    driver_pos = (r_lat + 0.0100, r_lng + 0.0100)      # about 1.5 km from the restaurant
+    customer_pos = (r_lat - 0.0120, r_lng + 0.0060)    # about 2 km on the other side
+    status, data = driver.call('POST', '/api/v1/riders/location/', {
+        'latitude': driver_pos[0], 'longitude': driver_pos[1], 'accuracy': 10})
+    status2, data2 = driver.call('PATCH', '/api/v1/riders/me/', {'status': 'online'})
+    report.check('10. driver goes online and shares location', status == 200 and status2 == 200,
+                 'location HTTP %s, online HTTP %s (%s)' % (status, status2, data2.get('profile_status')))
+
+    status, data = customer.call('POST', '/api/v1/orders/', {
+        'restaurant': restaurant['id'], 'order_type': 'DELIVERY',
+        'items': [{'food': food['id'], 'quantity': 1}],
+        'delivery_location': {'latitude': customer_pos[0], 'longitude': customer_pos[1],
+                              'address': 'Smoke test address'},
+        'payment_method': 'CASH', 'delivery_type': 'standard',
+    })
+    order_id = data.get('id')
+    if order_id:
+        data = customer.call('GET', '/api/v1/orders/%s/' % order_id)[1]
+    report.check('11. customer places an order', status == 201 and order_id is not None,
+                 'HTTP %s, order %s, status=%s, total=%s %s' % (status, data.get('order_number'), data.get('status'),
+                                                                data.get('total'), data.get('currency')))
+    if not order_id:
+        return
+
+    status, data = driver.call('GET', '/api/v1/riders/delivery-requests/')
+    requests_ = as_list(data)
+    request_ = next((r for r in requests_ if r.get('orderId') == order_id), None)
+    report.check('12. driver receives the delivery request', status == 200 and request_ is not None,
+                 'HTTP %s, %s request(s), restaurant at %s,%s, customer at %s,%s' % (
+                     status, len(requests_),
+                     (request_ or {}).get('restaurant', {}).get('latitude'),
+                     (request_ or {}).get('restaurant', {}).get('longitude'),
+                     (request_ or {}).get('customer', {}).get('latitude'),
+                     (request_ or {}).get('customer', {}).get('longitude')))
+    if not request_:
+        return
+    delivery_id = request_['id']
+
+    status, data = driver.call('POST', '/api/v1/riders/deliveries/%s/accept/' % delivery_id)
+    report.check('13. driver accepts the delivery', status == 200,
+                 'HTTP %s, "%s"' % (status, data.get('message') or error_text(data)))
+
+    status, data = route(driver, driver_pos, (r_lat, r_lng))
+    report.check('14. route to the RESTAURANT appears (Gebeta)',
+                 status == 200 and len(data.get('coordinates') or []) >= 2, route_summary(status, data))
+
+    status, data = customer.call('GET', '/api/v1/orders/%s/tracking/' % order_id)
+    seen = (data.get('rider_latitude'), data.get('rider_longitude'))
+    report.check('15. customer sees the live driver position',
+                 status == 200 and seen[0] is not None and abs(seen[0] - driver_pos[0]) < 1e-6,
+                 'HTTP %s, rider at %s,%s, delivery status=%s, last update %s' % (
+                     status, seen[0], seen[1], data.get('delivery_status'), data.get('rider_location_updated_at')))
+
+    driver.call('POST', '/api/v1/riders/deliveries/%s/status/' % delivery_id, {'status': 'PICKING_UP'})
+    status, data = driver.call('POST', '/api/v1/riders/deliveries/%s/status/' % delivery_id, {'status': 'PICKED_UP'})
+    report.check('16. driver picks up the order', status == 200,
+                 'HTTP %s, "%s"' % (status, data.get('status') or error_text(data)))
+
+    # Drive about halfway towards the customer, sending GPS updates like the driver app does.
+    mid = ((driver_pos[0] + customer_pos[0]) / 2, (driver_pos[1] + customer_pos[1]) / 2)
+    for fraction in (0.25, 0.5, 0.75, 1.0):
+        driver.call('POST', '/api/v1/riders/location/', {
+            'latitude': driver_pos[0] + (mid[0] - driver_pos[0]) * fraction,
+            'longitude': driver_pos[1] + (mid[1] - driver_pos[1]) * fraction,
+        })
+    driver.call('POST', '/api/v1/riders/deliveries/%s/status/' % delivery_id, {'status': 'ON_THE_WAY'})
+
+    status, data = route(driver, mid, customer_pos)
+    report.check('17. route to the CUSTOMER appears (Gebeta)',
+                 status == 200 and len(data.get('coordinates') or []) >= 2, route_summary(status, data))
+
+    status, data = customer.call('GET', '/api/v1/orders/%s/tracking/' % order_id)
+    report.check('18. customer sees driver position, route, ETA and distance',
+                 status == 200 and len(data.get('route') or []) >= 2 and bool(data.get('estimated_arrival'))
+                 and bool(data.get('distance_remaining')),
+                 'HTTP %s, rider at %.5f,%.5f, %s route points from %s, arrival %s, %s away' % (
+                     status, data.get('rider_latitude') or 0, data.get('rider_longitude') or 0,
+                     len(data.get('route') or []), data.get('route_source'),
+                     (data.get('estimated_arrival') or '')[:19], data.get('distance_remaining')))
+
+    driver.call('POST', '/api/v1/riders/deliveries/%s/status/' % delivery_id, {'status': 'ARRIVED'})
+    status, data = driver.call('POST', '/api/v1/riders/deliveries/%s/status/' % delivery_id, {'status': 'DELIVERED'})
+    report.check('19. order is delivered', status == 200,
+                 'HTTP %s, delivery status=%s' % (status, data.get('status') or error_text(data)))
+    status, data = customer.call('GET', '/api/v1/orders/%s/' % order_id)
+    report.check('20. customer sees the order as delivered', status == 200 and data.get('status') == 'DELIVERED',
+                 'HTTP %s, order status=%s' % (status, data.get('status')))
+
+
+def main():
+    parser = argparse.ArgumentParser(description='End-to-end smoke test for HalalDelivery.')
+    parser.add_argument('--base', default='http://127.0.0.1:8000', help='backend URL, e.g. http://192.168.1.10:8000')
+    args = parser.parse_args()
+    report = Report()
+    print('Backend: %s\n' % args.base.rstrip('/'))
+
+    anonymous, admin, customer, driver = (Api(args.base) for _ in range(4))
+    email = 'smoke-%d@sample.com' % int(time.time())
+    status, data = anonymous.call('POST', '/api/v1/accounts/register/', {
+        'email': email, 'full_name': 'Smoke Test Customer', 'password': SMOKE_PASSWORD,
+        'password_confirm': SMOKE_PASSWORD, 'role': 'CUSTOMER',
+    })
+    registered = report.check('1. customer registers', status == 201 and data.get('status') == 'PENDING',
+                              'HTTP %s, status=%s' % (status, data.get('status')))
+    new_id = data.get('id')
+
+    def try_login(label, expected_text):
+        status, data = anonymous.call('POST', '/api/v1/accounts/login/', {'email': email, 'password': SMOKE_PASSWORD})
+        return report.check(label, status == 403 and expected_text in error_text(data),
+                            'HTTP %s, "%s"' % (status, error_text(data)))
+
+    try:
+        if registered:
+            try_login('2. pending customer cannot sign in', 'waiting for approval')
+        if report.login(admin, 'admin', label='super admin'):
+            if registered:
+                status, data = admin.call('GET', '/api/v1/accounts/admin/users/?status=PENDING')
+                report.check('3. pending account is listed for approval',
+                             status == 200 and any(u.get('id') == new_id for u in as_list(data)),
+                             'HTTP %s, %s account(s) waiting' % (status, len(as_list(data))))
+
+                status, data = admin.call('POST', '/api/v1/accounts/admin/users/%s/reject/' % new_id, {'reason': 'smoke test'})
+                report.check('4. super admin rejects the account', status == 200 and data.get('status') == 'REJECTED',
+                             'HTTP %s, status=%s' % (status, data.get('status')))
+                try_login('5. rejected customer cannot sign in', 'not approved')
+
+                status, data = admin.call('POST', '/api/v1/accounts/admin/users/%s/approve/' % new_id)
+                report.check('6. super admin approves the account', status == 200 and data.get('status') == 'ACTIVE',
+                             'HTTP %s, status=%s' % (status, data.get('status')))
+                status, data = anonymous.call('POST', '/api/v1/accounts/login/', {'email': email, 'password': SMOKE_PASSWORD})
+                report.check('7. approved customer can sign in', status == 200 and bool(data.get('access')), 'HTTP %s' % status)
+
+            # ---- order flow with the seeded test accounts ----
+            if report.login(customer, 'customer') and report.login(driver, 'driver'):
+                order_flow(report, customer, driver)
+    finally:
+        if driver.token:
+            status, data = driver.call('PATCH', '/api/v1/riders/me/', {'status': 'offline'})
+            report.check('21. driver goes offline', status == 200,
+                         'HTTP %s (%s)' % (status, data.get('profile_status') or error_text(data)))
+        if registered and admin.token:
+            status, data = admin.call('DELETE', '/api/v1/accounts/admin/users/%s/' % new_id)
+            report.check('22. throwaway smoke account removed', status in (200, 204),
+                         'HTTP %s %s' % (status, '' if status in (200, 204) else error_text(data)))
+
+    print('\n%d passed, %d failed' % (report.passed, report.failed))
+    return 1 if report.failed else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

@@ -39,9 +39,11 @@ class NotificationConsumer(AsyncJsonWebsocketConsumer):
         from rest_framework_simplejwt.tokens import AccessToken
         try:
             access = AccessToken(token)
-            return await User.objects.aget(pk=access['user_id'])
+            user = await User.objects.aget(pk=access['user_id'])
         except Exception:
             return None
+        # Same rule as the REST API: accounts awaiting approval get no live updates.
+        return user if user.status == 'ACTIVE' else None
 
     async def notification_message(self, event):
         await self.send_json(event['message'])

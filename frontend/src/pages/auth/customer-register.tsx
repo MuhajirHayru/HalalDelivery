@@ -40,7 +40,7 @@ function CustomerRegisterPage() {
       })
     },
     onSuccess: () => {
-      toast({ title: 'Registration successful! Please login.' })
+      toast({ title: 'Registration successful! Your account is waiting for admin approval — you can log in once it is approved.' })
       navigate('/customer/login')
     },
     onError: (err: any) => {

@@ -200,17 +200,37 @@ CELERY_TASK_TIME_LIMIT = 30 * 60
 CELERY_BEAT_SCHEDULER = 'django_celery_beat.schedulers:DatabaseScheduler'
 
 # Channels
+def _redis_reachable(url):
+    try:
+        import redis
+        client = redis.Redis.from_url(url, socket_connect_timeout=1)
+        client.ping()
+        client.close()
+        return True
+    except Exception:
+        return False
+
+
+# Redis is used for the channel layer only when it is actually running (same
+# idea as the cache above). Otherwise the in-process layer is used, so
+# WebSocket broadcasts never wait on connection timeouts when Redis is absent.
+CHANNEL_REDIS_URL = config('REDIS_URL', default='redis://127.0.0.1:6379/2')
 try:
-    import channels_redis
+    import channels_redis  # noqa: F401
+    _CHANNEL_REDIS_AVAILABLE = _redis_reachable(CHANNEL_REDIS_URL)
+except ImportError:
+    _CHANNEL_REDIS_AVAILABLE = False
+
+if _CHANNEL_REDIS_AVAILABLE:
     CHANNEL_LAYERS = {
         'default': {
             'BACKEND': 'channels_redis.core.RedisChannelLayer',
             'CONFIG': {
-                'hosts': [config('REDIS_URL', default='redis://127.0.0.1:6379/2')],
+                'hosts': [CHANNEL_REDIS_URL],
             },
         },
     }
-except ImportError:
+else:
     CHANNEL_LAYERS = {
         'default': {
             'BACKEND': 'channels.layers.InMemoryChannelLayer',
@@ -235,7 +255,8 @@ AUTH_PASSWORD_VALIDATORS = [
 # REST Framework
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        # SimpleJWT authentication that also rejects not-yet-approved accounts.
+        'apps.accounts.authentication.ActiveUserJWTAuthentication',
     ),
     'DEFAULT_PERMISSION_CLASSES': (
         'rest_framework.permissions.IsAuthenticated',
@@ -390,7 +411,8 @@ CHAPA_PAYMENT_EMAIL = config('CHAPA_PAYMENT_EMAIL', default='payments@halal.com'
 GOOGLE_MAPS_API_KEY = config('GOOGLE_MAPS_API_KEY', default='')
 
 # Gebeta Maps (Ethiopia-focused maps, geocoding and routing)
-GEBETA_MAPS_API_KEY = config('GEBETA_MAPS_API_KEY', default='')
+# The key is only ever used server-side. GEBETA_API_KEY is accepted as an alias.
+GEBETA_MAPS_API_KEY = config('GEBETA_MAPS_API_KEY', default=config('GEBETA_API_KEY', default=''))
 GEBETA_MAPS_BASE_URL = config('GEBETA_MAPS_BASE_URL', default='https://mapapi.gebeta.app')
 GEBETA_TILES_BASE_URL = config('GEBETA_TILES_BASE_URL', default='https://tiles.gebeta.app')
 GEBETA_TILE_STYLE = config('GEBETA_TILE_STYLE', default='raster')

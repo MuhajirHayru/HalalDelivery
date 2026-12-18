@@ -219,8 +219,9 @@ class _BottomCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // The backend reports times in UTC; show the estimate in the phone's local time.
     final eta = tracking.estimatedArrival != null
-        ? DateFormat('h:mm a').format(tracking.estimatedArrival!)
+        ? DateFormat('h:mm a').format(tracking.estimatedArrival!.toLocal())
         : null;
 
     return Container(

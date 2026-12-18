@@ -73,6 +73,9 @@ def _get_error_type(status_code, exc):
 
 def _format_errors(data):
     if isinstance(data, dict):
+        # A plain DRF message (e.g. "detail") is shown without the field prefix.
+        if list(data.keys()) == ['detail']:
+            return str(data['detail'])
         messages = []
         for key, value in data.items():
             if isinstance(value, list):

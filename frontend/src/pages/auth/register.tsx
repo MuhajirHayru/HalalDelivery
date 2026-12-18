@@ -213,8 +213,13 @@ function RegisterPage() {
       const response = await api.post('/accounts/register/', payload)
       return response.data
     },
-    onSuccess: () => {
-      toast.success('Registration successful! Please login.')
+    onSuccess: (data: { status?: string }) => {
+      // Customers and drivers start as PENDING until a super admin approves them.
+      toast.success(
+        data?.status === 'PENDING'
+          ? 'Registration successful! Your account is waiting for admin approval — you can log in once it is approved.'
+          : 'Registration successful! Please login.'
+      )
       navigate('/login')
     },
     onError: (error: any) => {

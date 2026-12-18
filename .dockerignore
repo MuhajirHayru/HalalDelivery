@@ -1,0 +1,27 @@
+# Keep secrets and build artefacts out of Docker build contexts
+.env
+**/.env
+**/.env.*
+!.env.example
+!.env.*.example
+
+# Python
+**/__pycache__
+**/*.pyc
+**/venv
+**/.venv
+
+# Node
+**/node_modules
+**/dist
+**/.vite
+
+# Databases / logs
+**/*.sqlite3
+**/*.db
+**/*.log
+
+# OS / editor
+**/.DS_Store
+**/.idea
+**/.vscode

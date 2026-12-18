@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TEST ONLY (debug/profile builds): accept cleartext HTTP to any host so a
+     test build can reach a backend on the local Wi-Fi network without listing
+     the PC's IP here. This file is only merged into debug/profile builds;
+     release builds keep the strict allowlist in
+     src/main/res/xml/network_security_config.xml. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

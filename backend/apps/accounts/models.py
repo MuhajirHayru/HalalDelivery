@@ -38,7 +38,10 @@ class User(AbstractBaseUser, PermissionsMixin):
         ('ACTIVE', 'Active'),
         ('SUSPENDED', 'Suspended'),
         ('BANNED', 'Banned'),
+        # Self-registered customers and riders wait in PENDING until a super admin
+        # approves them (-> ACTIVE) or rejects them (-> REJECTED).
         ('PENDING', 'Pending'),
+        ('REJECTED', 'Rejected'),
     )
 
     username = models.CharField(max_length=150, blank=True, null=True, unique=True)

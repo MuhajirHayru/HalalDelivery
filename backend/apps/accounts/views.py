@@ -110,7 +110,8 @@ class AdminUserViewSet(viewsets.ModelViewSet):
     def get_permissions(self):
         if self.action in ('list', 'riders'):
             return [IsAdminOrSuperAdmin()]
-        if self.action == 'create_admin':
+        if self.action in ('create_admin', 'approve', 'reject'):
+            # Only super admins approve or reject customer/driver registrations.
             return [IsSuperAdmin()]
         return [IsAdminOrSuperAdmin()]
 
@@ -202,11 +203,53 @@ class AdminUserViewSet(viewsets.ModelViewSet):
     def activate(self, request, pk=None):
         user = self.get_object()
         self._guard_target(user)
+        if user.status == 'PENDING':
+            return Response(
+                {'detail': 'This account is waiting for approval. Use the approve or reject action.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         user.status = 'ACTIVE'
         user.is_active = True
         user.save()
         AuditLog.record(request.user, 'STATUS_CHANGE', 'User', user.id, {'status': 'ACTIVE'}, request)
         return Response({'detail': f'{user.email} activated'})
+
+    @action(detail=True, methods=['post'], url_path='approve', permission_classes=[IsSuperAdmin])
+    def approve(self, request, pk=None):
+        """Approve a customer or driver who registered and is waiting for review."""
+        user = self.get_object()
+        self._guard_target(user)
+        user.status = 'ACTIVE'
+        user.is_active = True
+        user.is_verified = True
+        user.email_verified = True
+        user.save()
+        profile = getattr(user, 'rider_profile', None)
+        if profile is not None:
+            # Only verified riders are offered deliveries.
+            profile.is_verified = True
+            profile.save(update_fields=['is_verified', 'updated_at'])
+        AuditLog.record(request.user, 'APPROVE', 'User', user.id, {'role': user.role}, request)
+        return Response(UserSerializer(user).data)
+
+    @action(detail=True, methods=['post'], url_path='reject', permission_classes=[IsSuperAdmin])
+    def reject(self, request, pk=None):
+        """Reject a customer or driver who registered; optional ``reason`` is kept in the audit log."""
+        user = self.get_object()
+        self._guard_target(user)
+        reason = str(request.data.get('reason') or '').strip()
+        user.status = 'REJECTED'
+        user.is_active = False
+        user.is_verified = False
+        user.save()
+        profile = getattr(user, 'rider_profile', None)
+        if profile is not None:
+            profile.is_verified = False
+            profile.is_available = False
+            profile.status = 'offline'
+            profile.save(update_fields=['is_verified', 'is_available', 'status', 'updated_at'])
+        AuditLog.record(request.user, 'REJECT', 'User', user.id, {'role': user.role, 'reason': reason}, request)
+        return Response(UserSerializer(user).data)
 
     @action(detail=True, methods=['post'])
     def ban(self, request, pk=None):
@@ -296,7 +339,9 @@ class AdminUserViewSet(viewsets.ModelViewSet):
             riders=Count('id', filter=Q(role='DELIVERY_RIDER')),
             restaurant_owners=Count('id', filter=Q(role='RESTAURANT_OWNER')),
             admins=Count('id', filter=Q(role__in=['ADMIN', 'SUPER_ADMIN'])),
-            active=Count('id', filter=Q(status='ACTIVE')),
-            suspended=Count('id', filter=Q(status='SUSPENDED')),
-        )
+        active=Count('id', filter=Q(status='ACTIVE')),
+        suspended=Count('id', filter=Q(status='SUSPENDED')),
+        pending=Count('id', filter=Q(status='PENDING')),
+        rejected=Count('id', filter=Q(status='REJECTED')),
+    )
         return Response(stats)

@@ -163,6 +163,11 @@ class ApiClient {
         return const TimeoutException();
       case DioExceptionType.connectionError:
       case DioExceptionType.unknown:
+        if (!AppConfig.isConfigured) {
+          return const AppException(
+            'Backend address is not configured. Set API_BASE_URL in .env and rebuild with --dart-define-from-file=.env.',
+          );
+        }
         if (e.error is String && (e.error as String).contains('SocketException')) {
           return const NetworkException();
         }
@@ -183,6 +188,9 @@ class ApiClient {
       final detail = body['detail'] ?? body['error'] ?? body['message'];
       if (detail is String && detail.isNotEmpty) {
         message = detail;
+      } else if (body['error'] is Map && body['error']['message'] is String) {
+        // Backend envelope: {"success": false, "error": {"code": 403, "message": "..."}}.
+        message = (body['error']['message'] as String).replaceFirst(RegExp(r'^detail: '), '');
       } else if (body['errors'] is Map) {
         errors = Map<String, dynamic>.from(body['errors'] as Map);
         message = (body['errors'] as Map).values.map((v) => v.toString()).join('\n');

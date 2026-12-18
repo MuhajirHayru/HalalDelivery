@@ -224,6 +224,8 @@ export default function SuperAdminDashboard() {
   const [showCreateAdmin, setShowCreateAdmin] = useState(false)
   const [showCreateUser, setShowCreateUser] = useState(false)
   const [showRejectModal, setShowRejectModal] = useState(false)
+  // The reject dialog is shared by restaurants and customer/driver accounts.
+  const [rejectTarget, setRejectTarget] = useState<'restaurant' | 'user'>('restaurant')
   const [rejectReason, setRejectReason] = useState('')
   const [rejectingId, setRejectingId] = useState<number | null>(null)
   const [userFieldErrors, setUserFieldErrors] = useState<Record<string, string>>({})
@@ -423,6 +425,46 @@ export default function SuperAdminDashboard() {
       queryClient.invalidateQueries({ queryKey: ['sa-stats'] })
     },
   })
+
+  // Customers and drivers register as PENDING; the super admin approves or rejects them.
+  const approveUser = useMutation({
+    mutationFn: (id: number) => api.post(`/accounts/admin/users/${id}/approve/`),
+    onSuccess: () => {
+      toast({ title: 'Account approved', description: 'The user can now sign in.' })
+      queryClient.invalidateQueries({ queryKey: ['sa-users'] })
+      queryClient.invalidateQueries({ queryKey: ['sa-riders'] })
+      queryClient.invalidateQueries({ queryKey: ['sa-user-stats'] })
+      queryClient.invalidateQueries({ queryKey: ['sa-stats'] })
+    },
+    onError: (err: any) => {
+      toast({ title: 'Failed to approve account', description: getApiError(err) })
+    },
+  })
+
+  const rejectUser = useMutation({
+    mutationFn: ({ id, reason }: { id: number; reason: string }) =>
+      api.post(`/accounts/admin/users/${id}/reject/`, { reason }),
+    onSuccess: () => {
+      toast({ title: 'Account rejected' })
+      queryClient.invalidateQueries({ queryKey: ['sa-users'] })
+      queryClient.invalidateQueries({ queryKey: ['sa-riders'] })
+      queryClient.invalidateQueries({ queryKey: ['sa-user-stats'] })
+      queryClient.invalidateQueries({ queryKey: ['sa-stats'] })
+      setShowRejectModal(false)
+      setRejectReason('')
+      setRejectingId(null)
+    },
+    onError: (err: any) => {
+      toast({ title: 'Failed to reject account', description: getApiError(err) })
+    },
+  })
+
+  const openRejectDialog = (target: 'restaurant' | 'user', id: number) => {
+    setRejectTarget(target)
+    setRejectingId(id)
+    setRejectReason('')
+    setShowRejectModal(true)
+  }
 
   const banUser = useMutation({
     mutationFn: (id: number) => api.post(`/accounts/admin/users/${id}/ban/`),
@@ -816,7 +858,18 @@ export default function SuperAdminDashboard() {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center justify-between">
-                <span>User Management</span>
+                <span className="flex items-center gap-3">
+                  User Management
+                  {(userStats as { pending?: number } | undefined)?.pending ? (
+                    <Badge
+                      className={`cursor-pointer ${getStatusColor('PENDING')}`}
+                      title="Accounts waiting for your approval"
+                      onClick={() => setUserStatusFilter('PENDING')}
+                    >
+                      {(userStats as { pending: number }).pending} waiting for approval
+                    </Badge>
+                  ) : null}
+                </span>
                 <Button size="sm" onClick={() => setShowCreateUser(true)}>
                   <Plus className="h-4 w-4 mr-2" />
                   Create User
@@ -853,9 +906,11 @@ export default function SuperAdminDashboard() {
                   className="px-3 py-2 border border-border rounded-md bg-background text-sm"
                 >
                   <option value="">All Status</option>
+                  <option value="PENDING">Pending approval</option>
                   <option value="ACTIVE">Active</option>
                   <option value="SUSPENDED">Suspended</option>
                   <option value="BANNED">Banned</option>
+                  <option value="REJECTED">Rejected</option>
                 </select>
               </div>
 
@@ -887,7 +942,7 @@ export default function SuperAdminDashboard() {
                           <p className="text-xs text-muted-foreground">{timeAgo(u.created_at)}</p>
                         </div>
                         <div className="flex gap-1 flex-shrink-0 ml-2">
-                          {!u.is_verified && (
+                          {!u.is_verified && u.status !== 'PENDING' && (
                             <Button
                               size="sm"
                               variant="outline"
@@ -897,7 +952,20 @@ export default function SuperAdminDashboard() {
                               <UserCheck className="h-3 w-3" />
                             </Button>
                           )}
-                          {u.status === 'ACTIVE' ? (
+                          {u.status === 'PENDING' ? (
+                            <>
+                              {superAdmin && (
+                                <Button size="sm" title="Approve account" onClick={() => approveUser.mutate(u.id)}>
+                                  <CheckCircle className="h-3 w-3" />
+                                </Button>
+                              )}
+                              {superAdmin && (
+                                <Button size="sm" variant="destructive" title="Reject account" onClick={() => openRejectDialog('user', u.id)}>
+                                  <XCircle className="h-3 w-3" />
+                                </Button>
+                              )}
+                            </>
+                          ) : u.status === 'ACTIVE' ? (
                             <Button
                               size="sm"
                               variant="outline"
@@ -910,13 +978,13 @@ export default function SuperAdminDashboard() {
                             <Button
                               size="sm"
                               variant="outline"
-                              title="Activate"
-                              onClick={() => activateUser.mutate(u.id)}
+                              title={u.status === 'REJECTED' ? 'Approve account' : 'Activate'}
+                              onClick={() => (u.status === 'REJECTED' ? approveUser : activateUser).mutate(u.id)}
                             >
                               <CheckCircle className="h-3 w-3" />
                             </Button>
                           )}
-                          {u.status !== 'BANNED' && u.role !== 'SUPER_ADMIN' && (
+                          {u.status !== 'BANNED' && u.status !== 'PENDING' && u.role !== 'SUPER_ADMIN' && (
                             <Button
                               size="sm"
                               variant="destructive"
@@ -1084,7 +1152,20 @@ export default function SuperAdminDashboard() {
                           <p className="text-xs text-muted-foreground">{timeAgo(r.created_at)}</p>
                         </div>
                         <div className="flex gap-1 flex-shrink-0 ml-2">
-                          {r.status === 'ACTIVE' ? (
+                          {r.status === 'PENDING' ? (
+                            <>
+                              {superAdmin && (
+                                <Button size="sm" title="Approve driver" onClick={() => approveUser.mutate(r.id)}>
+                                  <CheckCircle className="h-3 w-3" />
+                                </Button>
+                              )}
+                              {superAdmin && (
+                                <Button size="sm" variant="destructive" title="Reject driver" onClick={() => openRejectDialog('user', r.id)}>
+                                  <XCircle className="h-3 w-3" />
+                                </Button>
+                              )}
+                            </>
+                          ) : r.status === 'ACTIVE' ? (
                             <Button
                               size="sm"
                               variant="outline"
@@ -1097,13 +1178,13 @@ export default function SuperAdminDashboard() {
                             <Button
                               size="sm"
                               variant="outline"
-                              title="Activate"
-                              onClick={() => activateUser.mutate(r.id)}
+                              title={r.status === 'REJECTED' ? 'Approve driver' : 'Activate'}
+                              onClick={() => (r.status === 'REJECTED' ? approveUser : activateUser).mutate(r.id)}
                             >
                               <CheckCircle className="h-3 w-3" />
                             </Button>
                           )}
-                          {r.status !== 'BANNED' && (
+                          {r.status !== 'BANNED' && r.status !== 'PENDING' && (
                             <Button
                               size="sm"
                               variant="destructive"
@@ -1201,10 +1282,7 @@ export default function SuperAdminDashboard() {
                                 size="sm"
                                 variant="destructive"
                                 title="Reject"
-                                onClick={() => {
-                                  setRejectingId(rest.id)
-                                  setShowRejectModal(true)
-                                }}
+                                onClick={() => openRejectDialog('restaurant', rest.id)}
                               >
                                 <XCircle className="h-3 w-3 mr-1" />
                                 Reject
@@ -1254,41 +1332,6 @@ export default function SuperAdminDashboard() {
               </ScrollArea>
             </CardContent>
           </Card>
-
-          {/* Reject Restaurant Modal */}
-          <Modal
-            open={showRejectModal}
-            onClose={() => {
-              setShowRejectModal(false)
-              setRejectReason('')
-              setRejectingId(null)
-            }}
-            title="Reject Restaurant"
-          >
-            <div className="space-y-4">
-              <div>
-                <Label>Rejection Reason</Label>
-                <Textarea
-                  value={rejectReason}
-                  onChange={(e) => setRejectReason(e.target.value)}
-                  placeholder="Enter reason for rejection..."
-                  rows={4}
-                />
-              </div>
-              <Button
-                className="w-full"
-                variant="destructive"
-                onClick={() => {
-                  if (rejectingId) {
-                    rejectRestaurant.mutate({ id: rejectingId, reason: rejectReason })
-                  }
-                }}
-                disabled={rejectRestaurant.isPending || !rejectReason.trim()}
-              >
-                {rejectRestaurant.isPending ? 'Rejecting...' : 'Reject Restaurant'}
-              </Button>
-            </div>
-          </Modal>
         </TabsContent>
 
         {/* ================================================================ */}
@@ -1527,6 +1570,48 @@ export default function SuperAdminDashboard() {
           )}
         </TabsContent>
       </Tabs>
+
+      {/* Reject dialog, shared by restaurants and by customer/driver accounts */}
+      <Modal
+        open={showRejectModal}
+        onClose={() => {
+          setShowRejectModal(false)
+          setRejectReason('')
+          setRejectingId(null)
+        }}
+        title={rejectTarget === 'user' ? 'Reject Account' : 'Reject Restaurant'}
+      >
+        <div className="space-y-4">
+          <div>
+            <Label>Rejection Reason{rejectTarget === 'user' ? ' (optional)' : ''}</Label>
+            <Textarea
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder="Enter reason for rejection..."
+              rows={4}
+            />
+          </div>
+          <Button
+            className="w-full"
+            variant="destructive"
+            onClick={() => {
+              if (rejectingId) {
+                if (rejectTarget === 'user') rejectUser.mutate({ id: rejectingId, reason: rejectReason })
+                else rejectRestaurant.mutate({ id: rejectingId, reason: rejectReason })
+              }
+            }}
+            disabled={
+              rejectTarget === 'user'
+                ? rejectUser.isPending
+                : rejectRestaurant.isPending || !rejectReason.trim()
+            }
+          >
+            {(rejectTarget === 'user' ? rejectUser.isPending : rejectRestaurant.isPending)
+              ? 'Rejecting...'
+              : rejectTarget === 'user' ? 'Reject Account' : 'Reject Restaurant'}
+          </Button>
+        </div>
+      </Modal>
     </div>
   )
 }

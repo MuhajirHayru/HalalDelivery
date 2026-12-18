@@ -1,9 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- TEST ONLY: cleartext HTTP is allowed so a test build can reach a backend
+     running on a local network during development and device testing.
+     10.0.2.2, 127.0.0.1 and localhost are the Android emulator and loopback.
+     10.21.206.92 is the development PC's LAN IP; if the PC's IP changes,
+     update it here as well as API_BASE_URL in the app's .env file.
+     Debug/profile builds use the permissive copy under src/debug and src/profile.
+     Remove this before a production release. -->
 <network-security-config>
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="true">10.0.2.2</domain>
         <domain includeSubdomains="true">127.0.0.1</domain>
         <domain includeSubdomains="true">localhost</domain>
-        <domain includeSubdomains="true">10.242.182.92</domain>
+        <domain includeSubdomains="true">10.21.206.92</domain>
     </domain-config>
 </network-security-config>

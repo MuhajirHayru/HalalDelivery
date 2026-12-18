@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from rest_framework.exceptions import AuthenticationFailed, PermissionDenied
 from django.contrib.auth import get_user_model
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 
@@ -50,6 +51,10 @@ class RegisterSerializer(serializers.ModelSerializer):
                            'restaurant_name', 'restaurant_description', 'cuisine_types']
         location_data = {k: validated_data.pop(k) for k in location_fields if k in validated_data}
 
+        # Customers and riders must be approved by a super admin before they can
+        # sign in; restaurant owners go through restaurant approval instead.
+        if (validated_data.get('role') or 'CUSTOMER') in ('CUSTOMER', 'DELIVERY_RIDER'):
+            validated_data['status'] = 'PENDING'
         user = User.objects.create_user(**validated_data)
 
         if user.role == 'CUSTOMER':
@@ -106,12 +111,29 @@ class LoginSerializer(TokenObtainPairSerializer):
         return token
 
     def validate(self, attrs):
-        data = super().validate(attrs)
+        try:
+            data = super().validate(attrs)
+        except AuthenticationFailed:
+            # A rejected account is deactivated, so it looks like a wrong password.
+            # Explain the real reason, but only when the password is correct.
+            self._explain_rejection(attrs)
+            raise
+        if self.user.status == 'PENDING':
+            raise PermissionDenied(
+                'Your account is waiting for approval. You can sign in once the HalalDelivery team approves it.'
+            )
         data['id'] = str(self.user.id)
         data['role'] = self.user.role
         data['full_name'] = self.user.full_name
         data['email'] = self.user.email
         return data
+
+    def _explain_rejection(self, attrs):
+        user = User.objects.filter(**{User.USERNAME_FIELD: attrs.get(User.USERNAME_FIELD)}).first()
+        if user is not None and user.status == 'REJECTED' and user.check_password(attrs.get('password')):
+            raise PermissionDenied(
+                'Your registration was not approved. Please contact support for help.'
+            )
 
 
 class UserSerializer(serializers.ModelSerializer):

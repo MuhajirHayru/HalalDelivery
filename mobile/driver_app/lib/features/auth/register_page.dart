@@ -47,7 +47,10 @@ class _RegisterPageState extends ConsumerState<RegisterPage> {
     });
     if (error == null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Account created. Check your inbox to verify your email, then sign in.')),
+        const SnackBar(
+          content: Text('Account created. It is waiting for admin approval — you can sign in once it is approved.'),
+          duration: Duration(seconds: 6),
+        ),
       );
       context.go('/login');
     }

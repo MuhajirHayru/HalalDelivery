@@ -25,3 +25,12 @@ ios/Flutter/ephemeral/
 # Misc
 .DS_Store
 *.log
+
+# Added 2026-12-19: local build output and generated files must not be committed
+*.apk
+apk/
+**/android/.kotlin/
+**/android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
+**/ios/Flutter/Generated.xcconfig
+**/ios/Flutter/flutter_export_environment.sh
+**/ios/Runner/GeneratedPluginRegistrant.*

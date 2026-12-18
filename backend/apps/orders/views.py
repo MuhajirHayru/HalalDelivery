@@ -5,6 +5,7 @@ from rest_framework.response import Response
 from django.shortcuts import get_object_or_404
 from django.conf import settings
 from django.utils import timezone
+from datetime import timedelta
 from .models import Order, OrderItem, OrderStatusHistory, CartItem, OrderStatus
 from .serializers import OrderSerializer, OrderCreateSerializer, OrderItemSerializer, CartItemSerializer
 from ..accounts.permissions import IsOwnerOrAdmin
@@ -277,6 +278,13 @@ class OrderViewSet(viewsets.ModelViewSet):
             )
             if route:
                 data['route'] = route['coordinates']
+                # The routed distance/time is more accurate than the straight-line estimate.
+                if route.get('distance_meters') and route.get('duration_seconds'):
+                    data['distance_remaining'] = f"{route['distance_meters'] / 1000:.1f} km"
+                    data['estimated_arrival'] = (
+                        timezone.now() + timedelta(seconds=route['duration_seconds'])
+                    ).isoformat()
+                data['route_source'] = route.get('source')
         return Response(data)
 
 

@@ -17,7 +17,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from .models import User, RiderProfile
+from .models import User, RiderProfile, AuditLog
 from .location import is_location_stale
 from ..restaurants.models import Restaurant
 
@@ -264,7 +264,10 @@ class CreateProductionAdminCommandTestCase(TestCase):
             self.assertNotIn(self.password, output.getvalue())
 
             output = StringIO()
-            call_command('create_production_admin', stdout=output)
+            call_command(
+                'create_production_admin',
+                stdout=output,
+            )
             user.refresh_from_db()
 
         self.assertEqual(User.objects.count(), 1)
@@ -287,3 +290,157 @@ class CreateProductionAdminCommandTestCase(TestCase):
         existing.refresh_from_db()
         self.assertEqual(existing.password, original_password_hash)
         self.assertEqual(User.objects.count(), 1)
+
+
+class RegistrationApprovalTestCase(TestCase):
+    """Self-registered customers and riders only become usable after super admin approval."""
+
+    password = 'Test@123456'
+
+    def setUp(self):
+        self.super_admin = make_user('approve-sa@test.com', 'SUPER_ADMIN')
+        self.admin = make_user('approve-admin@test.com', 'ADMIN')
+
+    def _register(self, role):
+        return APIClient().post('/api/v1/accounts/register/', {
+            'email': f'waiting-{role.lower()}@test.com',
+            'full_name': 'Waiting Account',
+            'password': self.password,
+            'password_confirm': self.password,
+            'role': role,
+        }, format='json')
+
+    def _login(self, email):
+        return APIClient().post(
+            '/api/v1/accounts/login/', {'email': email, 'password': self.password}, format='json'
+        )
+
+    def _admin_post(self, actor, action, user_id, data=None):
+        return APIClient().post(
+            reverse(f'admin-user-{action}', args=[user_id]), data, format='json', **bearer(actor)
+        )
+
+    def test_registration_starts_pending_and_cannot_use_the_app(self):
+        for role, profile in (('CUSTOMER', 'customer_profile'), ('DELIVERY_RIDER', 'rider_profile')):
+            with self.subTest(role=role):
+                resp = self._register(role)
+                self.assertEqual(resp.status_code, 201)
+                self.assertEqual(resp.data['status'], 'PENDING')
+                user = User.objects.get(email=resp.data['email'])
+                self.assertTrue(hasattr(user, profile))
+
+                login = self._login(user.email)
+                self.assertEqual(login.status_code, 403)
+                self.assertIn('waiting for approval', str(login.data))
+
+                orders = APIClient().get('/api/v1/orders/', **bearer(user))
+                self.assertEqual(orders.status_code, 401)
+
+    def test_restaurant_owner_registration_is_not_affected(self):
+        resp = self._register('RESTAURANT_OWNER')
+        self.assertEqual(resp.status_code, 201)
+        self.assertEqual(resp.data['status'], 'ACTIVE')
+
+    def test_super_admin_approval_unlocks_the_account(self):
+        rider_id = self._register('DELIVERY_RIDER').data['id']
+
+        resp = self._admin_post(self.super_admin, 'approve', rider_id)
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.data['status'], 'ACTIVE')
+        user = User.objects.get(pk=rider_id)
+        self.assertTrue(user.rider_profile.is_verified)
+        self.assertEqual(self._login(user.email).status_code, 200)
+
+    def test_super_admin_rejection_keeps_the_account_locked(self):
+        customer_id = self._register('CUSTOMER').data['id']
+
+        resp = self._admin_post(self.super_admin, 'reject', customer_id, {'reason': 'Incomplete details'})
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.data['status'], 'REJECTED')
+        login = self._login(User.objects.get(pk=customer_id).email)
+        self.assertEqual(login.status_code, 403)
+        self.assertIn('not approved', str(login.data))
+        self.assertEqual(
+            AuditLog.objects.get(action='REJECT', target_id=str(customer_id)).details['reason'],
+            'Incomplete details',
+        )
+
+    def test_rejected_account_can_be_approved_later(self):
+        customer_id = self._register('CUSTOMER').data['id']
+        self._admin_post(self.super_admin, 'reject', customer_id)
+
+        resp = self._admin_post(self.super_admin, 'approve', customer_id)
+
+        self.assertEqual(resp.data['status'], 'ACTIVE')
+        self.assertEqual(User.objects.get(pk=customer_id).is_active, True)
+
+    def test_only_super_admin_can_approve_or_reject(self):
+        customer_id = self._register('CUSTOMER').data['id']
+
+        self.assertEqual(self._admin_post(self.admin, 'approve', customer_id).status_code, 403)
+        self.assertEqual(self._admin_post(self.admin, 'reject', customer_id).status_code, 403)
+
+        self.assertEqual(User.objects.get(pk=customer_id).status, 'PENDING')
+
+    def test_activate_does_not_bypass_approval(self):
+        customer_id = self._register('CUSTOMER').data['id']
+
+        resp = self._admin_post(self.super_admin, 'activate', customer_id)
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(User.objects.get(pk=customer_id).status, 'PENDING')
+
+
+class SeedTestAccountsCommandTestCase(TestCase):
+    def _counts(self):
+        return User.objects.count(), Restaurant.objects.count()
+
+    def test_seed_is_idempotent_and_resets_existing_passwords(self):
+        taken = 'Another-Pass-123'
+        existing = make_user('superadmin@sample.com', 'SUPER_ADMIN', password=taken)
+
+        call_command('seed_test_accounts', stdout=StringIO())
+        after_first_run = self._counts()
+        admin = User.objects.get(pk=existing.pk)
+        self.assertEqual(admin.role, 'SUPER_ADMIN')
+        self.assertTrue(admin.check_password('Test@123456'))
+        self.assertFalse(admin.check_password(taken))
+
+        call_command('seed_test_accounts', stdout=StringIO())
+
+        self.assertEqual(self._counts(), after_first_run)
+        pending = User.objects.get(email='pendingcustomer@sample.com')
+        self.assertEqual(pending.status, 'PENDING')
+        rider = User.objects.get(email='rider@sample.com')
+        self.assertEqual(rider.status, 'ACTIVE')
+        self.assertTrue(rider.rider_profile.is_verified)
+        restaurant = Restaurant.objects.get(slug='sample-halal-kitchen')
+        self.assertEqual(restaurant.status, 'APPROVED')
+        self.assertEqual(restaurant.owner.email, 'owner@sample.com')
+        self.assertEqual(restaurant.foods.count(), 5)
+
+    def test_seed_closes_test_orders_left_in_flight(self):
+        from apps.delivery.models import Delivery
+        from apps.orders.models import Order
+
+        call_command('seed_test_accounts', stdout=StringIO())
+        customer = User.objects.get(email='customer@sample.com')
+        rider = User.objects.get(email='rider@sample.com')
+        restaurant = Restaurant.objects.get(slug='sample-halal-kitchen')
+        order = Order.objects.create(customer=customer, restaurant=restaurant, status='PENDING')
+        delivery = Delivery.objects.create(order=order, rider=rider, status='ASSIGNED')
+        other = make_user('someone-else@test.com', 'CUSTOMER')
+        untouched = Order.objects.create(customer=other, restaurant=restaurant, status='PENDING')
+
+        call_command('seed_test_accounts', stdout=StringIO())
+
+        delivery.refresh_from_db()
+        order.refresh_from_db()
+        untouched.refresh_from_db()
+        self.assertEqual(delivery.status, 'CANCELLED')
+        self.assertIsNone(delivery.rider)
+        self.assertEqual(order.status, 'CANCELLED')
+        self.assertEqual(order.status_history.filter(status='CANCELLED').count(), 1)
+        self.assertEqual(untouched.status, 'PENDING')

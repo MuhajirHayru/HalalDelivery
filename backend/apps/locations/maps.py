@@ -200,27 +200,40 @@ def directions(origin, destination, waypoints=None):
 
     if _gebeta_enabled():
         params = {
-            'origin': f'{origin_point[0]},{origin_point[1]}',
-            'destination': f'{destination_point[0]},{destination_point[1]}',
-            'instruction': 1,
-            'format': 'valhalla',
+            'origin': _format_gebeta_point(origin_point),
+            'destination': _format_gebeta_point(destination_point),
         }
         if waypoints:
             params['waypoints'] = _format_gebeta_waypoints(waypoints)
-        try:
-            data = _http_get_json(_gebeta_url('/api/route/direction/', params))
-            result = _normalize_gebeta_route(data)
-            if result is not None:
-                return result
-            logger.warning('Gebeta directions returned no usable route; using OSRM')
-        except HTTP_ERRORS as exc:
-            logger.warning('Gebeta directions failed (%s); using OSRM', exc)
+        result = _gebeta_directions(params)
+        if result is not None:
+            return result
 
     return _osrm_directions(origin_point, destination_point)
 
 
-def _decode_valhalla_shape(shape):
-    """Decode Valhalla's precision-1e5 encoded polyline into [lat, lon] points."""
+def _gebeta_directions(params):
+    """GET /api/route/direction/ (https://docs.gebeta.app/direction).
+
+    The documented request only returns the geometry, distance and time. The
+    turn-by-turn maneuvers the driver navigation shows come from Gebeta's
+    Valhalla-style response (``instruction=1&format=valhalla``), which is tried
+    first; if that is ever rejected the documented plain request is used.
+    """
+    for extra in ({'instruction': 1, 'format': 'valhalla'}, {}):
+        try:
+            data = _http_get_json(_gebeta_url('/api/route/direction/', {**params, **extra}))
+            result = _normalize_gebeta_route(data)
+            if result is not None:
+                return result
+            logger.warning('Gebeta directions returned no usable route (params %r)', extra)
+        except HTTP_ERRORS as exc:
+            logger.warning('Gebeta directions failed (%s; params %r)', exc, extra)
+    return None
+
+
+def _decode_valhalla_shape(shape, precision=1e5):
+    """Decode Valhalla's encoded polyline into [lat, lon] points at the given precision."""
     if not isinstance(shape, str):
         return []
     coordinates = []
@@ -240,10 +253,38 @@ def _decode_valhalla_shape(shape):
                 deltas.append(~(result >> 1) if result & 1 else result >> 1)
             latitude += deltas[0]
             longitude += deltas[1]
-            coordinates.append([latitude / 1e5, longitude / 1e5])
+            coordinates.append([latitude / precision, longitude / precision])
     except (IndexError, TypeError, ValueError):
         return []
     return coordinates
+
+
+def _decode_trip_shape(trip, leg):
+    """Decode a leg's shape, detecting its precision.
+
+    Gebeta encodes the shape with 1e6 precision while plain Valhalla uses 1e5;
+    the decoding whose first point matches the reported origin is used.
+    """
+    shape = leg.get('shape')
+    if not isinstance(shape, str):
+        return []
+    decoded = {
+        precision: _valid_route_coordinates(_decode_valhalla_shape(shape, precision))
+        for precision in (1e5, 1e6)
+    }
+    if not decoded[1e5]:
+        return decoded[1e6]
+    if not decoded[1e6]:
+        return decoded[1e5]
+    locations = trip.get('locations') or []
+    origin = locations[0] if locations and isinstance(locations[0], dict) else {}
+    lat, lon = _finite_float(origin.get('lat')), _finite_float(origin.get('lon'))
+    if lat is None or lon is None:
+        return decoded[1e5]
+    return min(
+        decoded.values(),
+        key=lambda points: (points[0][0] - lat) ** 2 + (points[0][1] - lon) ** 2,
+    )
 
 
 def _valid_route_coordinates(coordinates):
@@ -265,6 +306,15 @@ def _valid_route_coordinates(coordinates):
     return result
 
 
+def _length_scale_per_meter(units):
+    """Factor converting a Valhalla trip length to meters.
+
+    Gebeta's turn-by-turn response reports ``units: kilometers`` (``miles`` on
+    request); when ``units`` is absent the value is taken as meters.
+    """
+    return {'kilometers': 1000.0, 'miles': 1609.344}.get(units, 1.0)
+
+
 def _normalize_gebeta_route(data):
     if not isinstance(data, dict):
         return None
@@ -272,7 +322,8 @@ def _normalize_gebeta_route(data):
     trip = data.get('trip') or {}
     legs = trip.get('legs') or []
     leg = legs[0] if legs and isinstance(legs[0], dict) else {}
-    coordinates = _valid_route_coordinates(_decode_valhalla_shape(leg.get('shape')))
+    length_scale = _length_scale_per_meter(trip.get('units'))
+    coordinates = _decode_trip_shape(trip, leg)
     instructions = []
     for maneuver in leg.get('maneuvers') or []:
         if not isinstance(maneuver, dict):
@@ -288,7 +339,7 @@ def _normalize_gebeta_route(data):
         raw_shape_index = _finite_float(maneuver.get('begin_shape_index'))
         instructions.append({
             'instruction': str(text),
-            'distance_meters': max(0, _finite_float(maneuver.get('length')) or 0),
+            'distance_meters': max(0, (_finite_float(maneuver.get('length')) or 0) * length_scale),
             'duration_seconds': max(0, _finite_float(maneuver.get('time')) or 0),
             'shape_index': max(
                 0,
@@ -303,8 +354,11 @@ def _normalize_gebeta_route(data):
 
     summary = trip.get('summary') or leg.get('summary') or {}
     distance_meters = _finite_float(summary.get('length'))
+    if distance_meters is not None:
+        distance_meters *= length_scale
     duration_seconds = _finite_float(summary.get('time'))
     if distance_meters is None:
+        # The plain documented response reports meters in "totalDistance".
         distance_meters = _finite_float(data.get('totalDistance'))
     if duration_seconds is None:
         duration_seconds = _finite_float(data.get('timetaken'))
@@ -321,11 +375,13 @@ def _normalize_gebeta_route(data):
     }
 
 
+def _format_gebeta_point(point):
+    """Format a (lat, lon) pair the way Gebeta documents it: ``{lat,lng}``."""
+    return f'{{{point[0]},{point[1]}}}'
+
+
 def _format_gebeta_waypoints(waypoints):
-    formatted = []
-    for point in waypoints:
-        lat, lon = _parse_point(point)
-        formatted.append(f'{{{lat},{lon}}}')
+    formatted = [_format_gebeta_point(_parse_point(point)) for point in waypoints]
     return '[' + ','.join(formatted) + ']'
 
 
