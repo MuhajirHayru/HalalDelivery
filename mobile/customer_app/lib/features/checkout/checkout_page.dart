@@ -24,6 +24,8 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   bool _placing = false;
   String? _notes;
   Map<String, dynamic> _deliveryLocation = const {};
+  bool _usingDeviceLocation = false;
+  String? _locationLabel;
   String? _error;
 
   @override
@@ -73,8 +75,13 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                           );
                         }
                         return RadioGroup<int>(
-                          groupValue: _selectedAddressId ?? list.firstWhere((a) => a.isDefault, orElse: () => list.first).id,
-                          onChanged: (v) => setState(() => _selectedAddressId = v),
+                          groupValue: _usingDeviceLocation
+                              ? null
+                              : _selectedAddressId ?? list.firstWhere((a) => a.isDefault, orElse: () => list.first).id,
+                          onChanged: (v) => setState(() {
+                            _selectedAddressId = v;
+                            _usingDeviceLocation = false;
+                          }),
                           child: Column(
                             children: [
                               for (final address in list)
@@ -98,6 +105,24 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
                           : const Icon(Icons.my_location),
                       label: Text(_locating ? 'Locating…' : 'Use current location'),
                     ),
+                    if (_usingDeviceLocation) ...[
+                      const SizedBox(height: 8),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(Icons.check_circle, size: 18, color: AppTheme.brandGreen),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              _locationLabel == null
+                                  ? 'Delivering to your current location.'
+                                  : 'Delivering to your current location:\n$_locationLabel',
+                              style: const TextStyle(fontSize: 13, color: Colors.grey),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
                     const SizedBox(height: 20),
                   ],
 
@@ -162,19 +187,34 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
         perms = await Geolocator.requestPermission();
       }
       if (perms == LocationPermission.denied || perms == LocationPermission.deniedForever) {
-        setState(() => _error = 'Location permission denied. Choose a saved address instead.');
+        setState(() {
+          _locating = false;
+          _error = 'Location permission denied. Allow location for this app, or choose a saved address instead.';
+        });
         return;
       }
       final position = await Geolocator.getCurrentPosition();
+      // Shown so the customer can see where the order is going; the order
+      // itself carries the coordinates. The address lookup is best-effort.
+      final label = await ref
+          .read(ordersRepositoryProvider)
+          .describeLocation(position.latitude, position.longitude)
+          .catchError((_) => null);
       setState(() {
         _locating = false;
-        _deliveryLocation = {'latitude': position.latitude, 'longitude': position.longitude};
+        _usingDeviceLocation = true;
+        _locationLabel = label;
+        _deliveryLocation = {
+          'latitude': position.latitude,
+          'longitude': position.longitude,
+          'address': ?label,
+        };
         _error = null;
       });
     } catch (_) {
       setState(() {
         _locating = false;
-        _error = 'Could not fetch your location. Please try again.';
+        _error = 'Could not fetch your location. Turn on location (GPS) and try again, or choose a saved address.';
       });
     }
   }
@@ -183,17 +223,26 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
     setState(() => _placing = true);
     final repo = ref.read(ordersRepositoryProvider);
     try {
+      final restaurantId = cartState.restaurantId ?? 0;
+      if (restaurantId <= 0) {
+        setState(() {
+          _placing = false;
+          _error = 'The cart does not know which restaurant its items are from. Remove them and add them again.';
+        });
+        return;
+      }
       final saved = ref.read(addressesProvider).value;
       final effectiveAddressId = _selectedAddressId ??
           (saved != null && saved.isNotEmpty
               ? saved.firstWhere((a) => a.isDefault, orElse: () => saved.first).id
               : null);
       final order = await repo.placeOrder(PlaceOrderRequest(
-        restaurantId: cartState.restaurantId!,
+        restaurantId: restaurantId,
         items: [for (final line in cartState.lines) line.toOrderItemJson()],
         orderType: _orderType,
         deliveryLocation: _deliveryLocation,
-        address: effectiveAddressId?.toString(),
+        // A saved address is only sent when the customer did not pick the device location.
+        address: _usingDeviceLocation ? null : effectiveAddressId?.toString(),
         notes: _notes,
         paymentMethod: _paymentMethod,
       ));

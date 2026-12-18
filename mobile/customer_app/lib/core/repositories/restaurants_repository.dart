@@ -46,9 +46,15 @@ class RestaurantsRepository {
     final response = await _api.get('/restaurants/$restaurantId/menu/');
     final data = response.data as Map<String, dynamic>;
     final categoriesRaw = data['categories'] as List? ?? const [];
+    final restaurantJson = data['restaurant'];
+    // The menu names its restaurant once at the top; hand it to every item so
+    // the cart knows which restaurant is being ordered from.
+    final menuRestaurantId = restaurantJson is Map ? toInt(restaurantJson['id'], restaurantId) : restaurantId;
     return RestaurantMenu(
-      restaurant: Restaurant.fromJson(Map<String, dynamic>.from(data['restaurant'] as Map)),
-      foods: asListOfMaps(data['foods']).map(Food.fromJson).toList(),
+      restaurant: Restaurant.fromJson(Map<String, dynamic>.from(restaurantJson as Map)),
+      foods: [
+        for (final item in asListOfMaps(data['foods'])) Food.fromJson(item, menuRestaurantId: menuRestaurantId),
+      ],
       categories: [
         for (final c in categoriesRaw)
           (id: toInt((c as Map)['id']), name: (c['name'] as String?) ?? ''),

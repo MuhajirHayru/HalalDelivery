@@ -112,6 +112,17 @@ class OrdersRepository {
     await _api.delete('/locations/addresses/$id/');
   }
 
+  /// Human-readable address of a point, looked up through the backend's map
+  /// provider. Returns null when no address is found.
+  Future<String?> describeLocation(double latitude, double longitude) async {
+    final response = await _api.get('/locations/reverse-geocode/', query: {'lat': latitude, 'lng': longitude});
+    // The client already unwraps the server's {results: [...]} envelope.
+    final results = response.data;
+    if (results is! List || results.isEmpty || results.first is! Map) return null;
+    final name = (results.first as Map)['display_name'] ?? (results.first as Map)['name'];
+    return name is String && name.isNotEmpty ? name : null;
+  }
+
   // ---- Notifications ----
 
   Future<List<AppNotification>> notifications() async {

@@ -123,11 +123,14 @@ class Food {
   /// The unit price the customer sees before size/add-on adjustments.
   double get displayPrice => discountPrice ?? effectivePrice;
 
-  factory Food.fromJson(Map<String, dynamic> json) {
+  /// [menuRestaurantId] is the restaurant the menu belongs to. The menu
+  /// endpoint names the restaurant once at the top of its response, not inside
+  /// every item, so without it the cart would carry restaurant 0.
+  factory Food.fromJson(Map<String, dynamic> json, {int? menuRestaurantId}) {
     return Food(
       id: toInt(json['id']),
       name: (json['name'] as String?) ?? '',
-      restaurantId: toInt(json['restaurant'] ?? 0),
+      restaurantId: _restaurantId(json, menuRestaurantId),
       slug: json['slug'] as String?,
       shortDescription: json['short_description'] as String?,
       fullDescription: json['full_description'] as String?,
@@ -149,6 +152,15 @@ class Food {
       sizes: asListOfMaps(json['sizes']).map(FoodSize.fromJson).toList(),
       addons: asListOfMaps(json['addons']).map(FoodAddon.fromJson).toList(),
     );
+  }
+
+  /// The restaurant can arrive as an id, a nested object, `restaurant_id`,
+  /// or only through the menu it belongs to.
+  static int _restaurantId(Map<String, dynamic> json, int? menuRestaurantId) {
+    final restaurant = json['restaurant'];
+    if (restaurant is Map) return toInt(restaurant['id'], menuRestaurantId ?? 0);
+    if (toInt(restaurant) > 0) return toInt(restaurant);
+    return toInt(json['restaurant_id'], menuRestaurantId ?? 0);
   }
 }
 
