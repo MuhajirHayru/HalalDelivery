@@ -10,12 +10,16 @@ from drf_spectacular.views import (
     SpectacularSwaggerView,
     SpectacularRedocView,
 )
+from config.health import health
 
 admin.site.site_header = 'HalalDelivery Administration'
 admin.site.site_title = 'HalalDelivery Admin'
 admin.site.index_title = 'Platform Management'
 
 urlpatterns = [
+    # Liveness check for the hosting platform, at its default path and a named one.
+    path('', health, name='health'),
+    path('health/', health),
     path('admin/', admin.site.urls),
 
     path('api/schema/', SpectacularAPIView.as_view(), name='schema'),

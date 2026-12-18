@@ -4,7 +4,9 @@ import dj_database_url
 from django.core.exceptions import ImproperlyConfigured
 
 DEBUG = False
-ALLOWED_HOSTS = config('ALLOWED_HOSTS', cast=Csv())
+# The hosting platform hands out *.onrender.com addresses, so a service works
+# even before ALLOWED_HOSTS is set there.
+ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='.onrender.com,localhost,127.0.0.1', cast=Csv())
 
 # Production database — use DATABASE_URL env var
 if not HAS_GEODJANGO:
@@ -26,8 +28,11 @@ SECURE_HSTS_PRELOAD = True
 # Email
 EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 
-# CORS - restrictive in production
+# CORS - restrictive in production. The hosted panel is allowed by default;
+# set CORS_ALLOWED_ORIGINS / CSRF_TRUSTED_ORIGINS to allow other addresses.
 CORS_ALLOW_ALL_ORIGINS = False
+CORS_ALLOWED_ORIGINS = config('CORS_ALLOWED_ORIGINS', default='https://halaldelivery-web.onrender.com', cast=Csv())
+CSRF_TRUSTED_ORIGINS = config('CSRF_TRUSTED_ORIGINS', default='https://halaldelivery-web.onrender.com', cast=Csv())
 
 # Logging — more aggressive in production
 LOGGING['root']['level'] = 'WARNING'

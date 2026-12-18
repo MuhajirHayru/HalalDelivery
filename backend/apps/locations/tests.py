@@ -1,7 +1,7 @@
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, override_settings
 
 from . import maps
 
@@ -156,6 +156,7 @@ class DirectionsTestCase(SimpleTestCase):
 
     @patch('apps.locations.maps._http_get_json')
     @patch('apps.locations.maps._gebeta_enabled', return_value=True)
+    @override_settings(GEBETA_MAPS_API_KEY='test-key')  # the key is not set on every machine
     def test_gebeta_request_uses_documented_points_and_kilometer_units(self, _enabled, get_json):
         # Shape of the live https://mapapi.gebeta.app/api/route/direction/ response.
         get_json.return_value = {
@@ -179,7 +180,7 @@ class DirectionsTestCase(SimpleTestCase):
         query = parse_qs(urlparse(get_json.call_args.args[0]).query)
         self.assertEqual(query['origin'], ['{9.0192,38.7578}'])
         self.assertEqual(query['destination'], ['{9.03045,38.7653}'])
-        self.assertEqual(query['apiKey'], [maps.settings.GEBETA_MAPS_API_KEY])
+        self.assertEqual(query['apiKey'], ['test-key'])
         self.assertEqual(route['source'], 'gebeta')
         self.assertEqual(route['distance_meters'], 3181.0)
         self.assertEqual(route['distance'], 3.181)
