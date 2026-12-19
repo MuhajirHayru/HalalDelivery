@@ -90,9 +90,13 @@ class Restaurant(BaseModel):
                 previous = Restaurant.objects.get(pk=self.pk)
             except Restaurant.DoesNotExist:
                 pass
-        if HAS_GEODJANGO and self.latitude and self.longitude and not self.location:
-            from django.contrib.gis.geos import Point
-            self.location = Point(self.longitude, self.latitude, srid=4326)
+        if HAS_GEODJANGO and self.latitude and self.longitude:
+            moved = previous is not None and (
+                previous.latitude != self.latitude or previous.longitude != self.longitude
+            )
+            if moved or not self.location:
+                from django.contrib.gis.geos import Point
+                self.location = Point(self.longitude, self.latitude, srid=4326)
         if not self.slug:
             self.slug = self._unique_slug()
         super().save(*args, **kwargs)
