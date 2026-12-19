@@ -15,8 +15,10 @@ final dioProvider = Provider<Dio>(
   (_) => Dio(
     BaseOptions(
       baseUrl: AppConfig.apiUrl(''),
-      connectTimeout: const Duration(seconds: 15),
-      receiveTimeout: const Duration(seconds: 25),
+      // A hosted server on a free plan sleeps when idle and needs about a
+      // minute to wake up, so the first request after a pause is slow.
+      connectTimeout: Duration(seconds: AppConfig.isLocal ? 15 : 70),
+      receiveTimeout: Duration(seconds: AppConfig.isLocal ? 25 : 90),
       sendTimeout: const Duration(seconds: 15),
       headers: {
         'Content-Type': 'application/json',
