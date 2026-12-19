@@ -295,11 +295,10 @@ class CreateProductionAdminCommandTestCase(TestCase):
 class RegistrationApprovalTestCase(TestCase):
     """Self-registered customers and riders only become usable after super admin approval."""
 
-    password = 'Test@123456'
-
     def setUp(self):
         self.super_admin = make_user('approve-sa@test.com', 'SUPER_ADMIN')
         self.admin = make_user('approve-admin@test.com', 'ADMIN')
+        self.password = secrets.token_urlsafe(24)
 
     def _register(self, role):
         return APIClient().post('/api/v1/accounts/register/', {
@@ -398,19 +397,28 @@ class SeedTestAccountsCommandTestCase(TestCase):
         return User.objects.count(), Restaurant.objects.count()
 
     def test_seed_is_idempotent_and_resets_existing_passwords(self):
-        taken = 'Another-Pass-123'
+        chosen = secrets.token_urlsafe(24)
+        taken = 'Another-Pass-' + secrets.token_urlsafe(12)
         existing = make_user('superadmin@sample.com', 'SUPER_ADMIN', password=taken)
 
-        call_command('seed_test_accounts', stdout=StringIO())
+        call_command('seed_test_accounts', password=chosen, stdout=StringIO())
         after_first_run = self._counts()
         admin = User.objects.get(pk=existing.pk)
         self.assertEqual(admin.role, 'SUPER_ADMIN')
-        self.assertTrue(admin.check_password('Test@123456'))
+        self.assertTrue(admin.check_password(chosen))
         self.assertFalse(admin.check_password(taken))
 
-        call_command('seed_test_accounts', stdout=StringIO())
+        output = StringIO()
+        call_command('seed_test_accounts', stdout=output)
 
         self.assertEqual(self._counts(), after_first_run)
+        # Without a given password, a new random one is made and printed so the tester can read it.
+        printed = next(line for line in output.getvalue().splitlines() if 'Password for all accounts:' in line)
+        generated = printed.split(': ', 1)[1].strip()
+        admin = User.objects.get(pk=existing.pk)
+        self.assertNotEqual(generated, chosen)
+        self.assertTrue(admin.check_password(generated))
+        self.assertFalse(admin.check_password(chosen))
         pending = User.objects.get(email='pendingcustomer@sample.com')
         self.assertEqual(pending.status, 'PENDING')
         rider = User.objects.get(email='rider@sample.com')

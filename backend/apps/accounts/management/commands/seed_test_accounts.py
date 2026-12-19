@@ -4,15 +4,21 @@ Idempotent: safe to run as many times as you like. Existing accounts with the
 same email are reset (password, role, status) instead of being duplicated.
 
     python manage.py seed_test_accounts
-    python manage.py seed_test_accounts --password 'AnotherPass1'
+    python manage.py seed_test_accounts --password '<a password you choose>'
     python manage.py seed_test_accounts --restaurant-lat 9.01 --restaurant-lng 38.76
+
+No password is stored in the repository: the password comes from
+SEED_TEST_PASSWORD (environment or backend/.env) or --password, and when
+neither is given a new random one is made for this run and printed below.
 
 The restaurant location can also be set with SEED_RESTAURANT_LAT / SEED_RESTAURANT_LNG
 in backend/.env. Drivers are only offered deliveries within ~10 km of the
 restaurant, so place it near where you test.
 """
-import os
+import secrets
+import string
 
+from decouple import config
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils.text import slugify
@@ -27,7 +33,6 @@ from apps.accounts.models import (
 from apps.menu.models import Food, MenuCategory
 from apps.restaurants.models import Restaurant
 
-DEFAULT_PASSWORD = 'Test@123456'
 RESTAURANT_SLUG = 'sample-halal-kitchen'
 DEFAULT_RESTAURANT_LOCATION = (9.024, 38.746)  # Bole, Addis Ababa
 
@@ -55,18 +60,24 @@ MENU = (
 
 
 def _env_float(name):
+    # Read from the environment or backend/.env, like the server's own keys.
     try:
-        return float(os.environ.get(name, ''))
+        return float(config(name, default=''))
     except ValueError:
         return None
+
+
+def _generated_password():
+    """A new random password, so that no password is written in the repository."""
+    return ''.join(secrets.choice(string.ascii_letters + string.digits) for _ in range(20)) + '!a1'
 
 
 class Command(BaseCommand):
     help = 'TEST ONLY: create or reset the test accounts (super admin, restaurant owner, customer, driver + pending ones).'
 
     def add_arguments(self, parser):
-        parser.add_argument('--password', default=os.environ.get('SEED_TEST_PASSWORD', DEFAULT_PASSWORD),
-                            help=f'Password for every account (default {DEFAULT_PASSWORD}).')
+        parser.add_argument('--password', default=config('SEED_TEST_PASSWORD', default=''),
+                            help='Password for every account (default: SEED_TEST_PASSWORD, else a new random one).')
         parser.add_argument('--restaurant-lat', type=float, default=_env_float('SEED_RESTAURANT_LAT'),
                             help='Latitude of the sample restaurant.')
         parser.add_argument('--restaurant-lng', type=float, default=_env_float('SEED_RESTAURANT_LNG'),
@@ -74,7 +85,7 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
-        password = options['password']
+        password = options['password'] or _generated_password()
         if len(password) < 8:
             self.stderr.write('The password must be at least 8 characters.')
             return

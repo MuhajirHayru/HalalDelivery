@@ -6,6 +6,7 @@ Usage:
     venv\\Scripts\\python.exe seed_samples.py
 """
 import os
+import secrets
 
 import django
 
@@ -24,7 +25,9 @@ from apps.accounts.models import (
 from apps.restaurants.models import Restaurant, RestaurantStaff
 from apps.menu.models import MenuCategory, Food, Addon
 
-PASSWORD = 'Test@123456'
+# From SEED_TEST_PASSWORD (environment), or a new random one that is printed at the end.
+# No password is written in this file.
+PASSWORD = os.environ.get('SEED_TEST_PASSWORD') or secrets.token_urlsafe(18)
 
 SAMPLE_ACCOUNTS = [
     {

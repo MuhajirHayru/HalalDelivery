@@ -8,12 +8,19 @@ admin panel, so run it against the address the phones will use:
     scripts/smoke-test --base http://172.16.71.84:8000
 
 Needs the backend running and the TEST accounts from
-`python manage.py seed_test_accounts`. The customer/driver positions are
-simulated (about 1.5 km apart around the sample restaurant); no phone is needed.
-The throwaway customer it registers is deleted again at the end.
+`python manage.py seed_test_accounts`. Their logins are read from the
+environment or from backend/.env (never from this file):
+SMOKE_ADMIN_EMAIL / SMOKE_ADMIN_PASSWORD, SMOKE_CUSTOMER_EMAIL /
+SMOKE_CUSTOMER_PASSWORD, SMOKE_DRIVER_EMAIL / SMOKE_DRIVER_PASSWORD;
+SEED_TEST_PASSWORD stands in for any password that is not set.
+The customer/driver positions are simulated (about 1.5 km apart around the
+sample restaurant); no phone is needed. The throwaway customer it registers
+gets a random password and is deleted again at the end.
 """
 import argparse
 import json
+import os
+import secrets
 import sys
 import time
 import urllib.error
@@ -21,12 +28,41 @@ import urllib.parse
 import urllib.request
 
 RESTAURANT_SLUG = 'sample-halal-kitchen'
-SMOKE_PASSWORD = 'Test@123456'
-DEFAULTS = {
-    'admin': ('superadmin@sample.com', 'Test@123456'),
-    'customer': ('customer@sample.com', 'Test@123456'),
-    'driver': ('rider@sample.com', 'Test@123456'),
-}
+# Private settings on this computer (never committed); the environment comes first.
+LOCAL_ENV_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'backend', '.env')
+# who -> (email, password) of the TEST accounts, filled in by load_accounts().
+ACCOUNTS = {}
+
+
+def read_local_env(path):
+    """Load the KEY=VALUE lines of backend/.env for variables that are not already set."""
+    try:
+        with open(path, encoding='utf-8') as env_file:
+            lines = env_file.read().splitlines()
+    except OSError:
+        return
+    for line in lines:
+        line = line.strip()
+        if line and not line.startswith('#') and '=' in line:
+            key, _, value = line.partition('=')
+            os.environ.setdefault(key.strip(), value.strip().strip('\'"'))
+
+
+def load_accounts():
+    """Read the TEST account logins; returns the names of the settings that are missing."""
+    read_local_env(LOCAL_ENV_FILE)
+    missing = []
+    for who, role in (('admin', 'ADMIN'), ('customer', 'CUSTOMER'), ('driver', 'DRIVER')):
+        email = os.environ.get('SMOKE_%s_EMAIL' % role, '').strip()
+        password_name = 'SMOKE_%s_PASSWORD' % role
+        password = os.environ.get(password_name) or os.environ.get('SEED_TEST_PASSWORD', '')
+        if not email:
+            missing.append('SMOKE_%s_EMAIL' % role)
+        if not password:
+            missing.append('%s (or SEED_TEST_PASSWORD)' % password_name)
+        if email and password:
+            ACCOUNTS[who] = (email, password)
+    return missing
 
 
 class Api:
@@ -81,11 +117,10 @@ class Report:
         return ok
 
     def login(self, api, who, label=None):
-        status, data = api.call('POST', '/api/v1/accounts/login/', {
-            'email': DEFAULTS[who][0], 'password': DEFAULTS[who][1],
-        })
+        email, password = ACCOUNTS[who]
+        status, data = api.call('POST', '/api/v1/accounts/login/', {'email': email, 'password': password})
         api.token = data.get('access') if isinstance(data, dict) else None
-        return self.check('%s logs in (%s)' % (label or who, DEFAULTS[who][0]), status == 200 and bool(api.token),
+        return self.check('%s logs in (%s)' % (label or who, email), status == 200 and bool(api.token),
                           'HTTP %s %s' % (status, '' if api.token else error_text(data)))
 
 
@@ -216,18 +251,26 @@ def main():
     report = Report()
     print('Backend: %s\n' % args.base.rstrip('/'))
 
+    missing = load_accounts()
+    if missing:
+        print('Login details for the TEST accounts were not found. Set them in the environment or in backend/.env:')
+        for name in missing:
+            print('  ' + name)
+        return 2
+
     anonymous, admin, customer, driver = (Api(args.base) for _ in range(4))
     email = 'smoke-%d@sample.com' % int(time.time())
+    smoke_password = secrets.token_urlsafe(16)
     status, data = anonymous.call('POST', '/api/v1/accounts/register/', {
-        'email': email, 'full_name': 'Smoke Test Customer', 'password': SMOKE_PASSWORD,
-        'password_confirm': SMOKE_PASSWORD, 'role': 'CUSTOMER',
+        'email': email, 'full_name': 'Smoke Test Customer', 'password': smoke_password,
+        'password_confirm': smoke_password, 'role': 'CUSTOMER',
     })
     registered = report.check('1. customer registers', status == 201 and data.get('status') == 'PENDING',
                               'HTTP %s, status=%s' % (status, data.get('status')))
     new_id = data.get('id')
 
     def try_login(label, expected_text):
-        status, data = anonymous.call('POST', '/api/v1/accounts/login/', {'email': email, 'password': SMOKE_PASSWORD})
+        status, data = anonymous.call('POST', '/api/v1/accounts/login/', {'email': email, 'password': smoke_password})
         return report.check(label, status == 403 and expected_text in error_text(data),
                             'HTTP %s, "%s"' % (status, error_text(data)))
 
@@ -249,7 +292,7 @@ def main():
                 status, data = admin.call('POST', '/api/v1/accounts/admin/users/%s/approve/' % new_id)
                 report.check('6. super admin approves the account', status == 200 and data.get('status') == 'ACTIVE',
                              'HTTP %s, status=%s' % (status, data.get('status')))
-                status, data = anonymous.call('POST', '/api/v1/accounts/login/', {'email': email, 'password': SMOKE_PASSWORD})
+                status, data = anonymous.call('POST', '/api/v1/accounts/login/', {'email': email, 'password': smoke_password})
                 report.check('7. approved customer can sign in', status == 200 and bool(data.get('access')), 'HTTP %s' % status)
 
             # ---- order flow with the seeded test accounts ----

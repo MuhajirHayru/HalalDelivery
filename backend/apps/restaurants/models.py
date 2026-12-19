@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from django.utils.text import slugify
 from core.base import BaseModel, ActiveQuerySet, ActiveManager, PointField, HAS_GEODJANGO
 
 
@@ -92,6 +93,8 @@ class Restaurant(BaseModel):
         if HAS_GEODJANGO and self.latitude and self.longitude and not self.location:
             from django.contrib.gis.geos import Point
             self.location = Point(self.longitude, self.latitude, srid=4326)
+        if not self.slug:
+            self.slug = self._unique_slug()
         super().save(*args, **kwargs)
         if previous is not None:
             for field_name in ('logo', 'cover_image', 'banner_image'):
@@ -99,6 +102,16 @@ class Restaurant(BaseModel):
                 new_field = getattr(self, field_name)
                 if old_field and (new_field is None or old_field.name != new_field.name):
                     old_field.delete(save=False)
+
+    def _unique_slug(self):
+        """Built from the name when a restaurant is created without a slug; a
+        number is added if another restaurant already has it."""
+        base = slugify(self.name)[:240] or 'restaurant'
+        slug, suffix = base, 2
+        while Restaurant.objects.filter(slug=slug).exclude(pk=self.pk).exists():
+            slug = f'{base}-{suffix}'
+            suffix += 1
+        return slug
 
     @property
     def is_active(self):

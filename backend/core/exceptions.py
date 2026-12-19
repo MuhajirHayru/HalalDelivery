@@ -1,12 +1,16 @@
 """
 Custom exception handler for HalalDelivery API.
 """
+import logging
+
 from rest_framework.views import exception_handler
 from rest_framework.response import Response
 from rest_framework import status
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError
 from django.http import Http404
+
+logger = logging.getLogger(__name__)
 
 
 def custom_exception_handler(exc, context):
@@ -45,7 +49,12 @@ def custom_exception_handler(exc, context):
             status=status.HTTP_404_NOT_FOUND,
         )
 
-    # Catch-all for unhandled exceptions
+    # Catch-all for unhandled exceptions. The reply stays generic; the reason
+    # (with the traceback) is written to the server log.
+    request = context.get('request')
+    logger.exception(
+        'Unhandled API error on %s %s', getattr(request, 'method', '?'), getattr(request, 'path', '?')
+    )
     return Response(
         {'success': False, 'error': {'code': 500, 'type': 'server_error', 'message': 'An unexpected error occurred'}},
         status=status.HTTP_500_INTERNAL_SERVER_ERROR,
